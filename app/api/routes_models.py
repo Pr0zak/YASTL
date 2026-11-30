@@ -7,11 +7,10 @@ from fastapi import APIRouter, HTTPException, Query, Request
 import aiosqlite
 from pathlib import Path
 
-from app.config import settings
-from app.services import zip_handler
 from app.api._filters import category_clause, parse_id_list
 from app.api._helpers import (
     open_db,
+    remove_model_caches,
     enrich_models_page,
     resolve_thumbnail,
     _get_db_path,
@@ -924,24 +923,9 @@ async def delete_model(request: Request, model_id: int):
         except OSError:
             pass
 
-    # Remove cached GLB preview if it exists
-    from app.services.preview import preview_cache_name
-
-    glb_cache_path = os.path.join(
-        str(settings.MODEL_LIBRARY_THUMBNAIL_PATH), "preview_cache",
-        preview_cache_name(model_id),
-    )
-    if os.path.exists(glb_cache_path):
-        try:
-            os.remove(glb_cache_path)
-        except OSError:
-            pass
-
-    # Remove cached zip extraction if it exists
-    if zip_path:
-        zip_handler.cleanup_zip_cache(
-            str(settings.MODEL_LIBRARY_THUMBNAIL_PATH), model_id
-        )
+    # Remove cached previews (every detail level and plate) and any
+    # extracted zip entry.
+    remove_model_caches(model_id)
 
     return {
         "detail": f"Model {model_id} deleted",

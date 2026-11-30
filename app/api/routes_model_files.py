@@ -19,7 +19,7 @@ from app.services.preview import (
     write_preview_cache,
 )
 from app.workers import run_cpu_job
-from app.api._helpers import open_db, _get_db_path, _resolve_model_file, resolve_thumbnail, MIME_TYPES
+from app.api._helpers import open_db, _get_db_path, resolve_model_file, resolve_thumbnail, MIME_TYPES
 
 logger = logging.getLogger(__name__)
 
@@ -112,7 +112,7 @@ async def serve_model_file(request: Request, model_id: int):
         raise HTTPException(status_code=404, detail=f"Model {model_id} not found")
 
     model = dict(row)
-    resolved_path = _resolve_model_file(model)
+    resolved_path = await resolve_model_file(model)
 
     if resolved_path is None:
         raise HTTPException(status_code=404, detail="Model file not found on disk")
@@ -160,7 +160,7 @@ async def download_model_file(request: Request, model_id: int, filename: str | N
         raise HTTPException(status_code=404, detail=f"Model {model_id} not found")
 
     model = dict(row)
-    resolved_path = _resolve_model_file(model)
+    resolved_path = await resolve_model_file(model)
 
     if resolved_path is None:
         raise HTTPException(status_code=404, detail="Model file not found on disk")
@@ -213,7 +213,7 @@ async def serve_model_glb(request: Request, model_id: int):
         raise HTTPException(status_code=404, detail=f"Model {model_id} not found")
 
     model = dict(row)
-    file_path = _resolve_model_file(model)
+    file_path = await resolve_model_file(model)
 
     if file_path is None:
         raise HTTPException(status_code=404, detail="Model file not found on disk")
@@ -404,7 +404,7 @@ async def regenerate_model_thumbnail(request: Request, model_id: int):
         raise HTTPException(status_code=404, detail=f"Model {model_id} not found")
 
     model = dict(row)
-    actual_path = _resolve_model_file(model)
+    actual_path = await resolve_model_file(model)
 
     if actual_path is None:
         raise HTTPException(status_code=404, detail="Model file not found on disk")
@@ -782,7 +782,7 @@ async def list_model_plates(request: Request, model_id: int):
     from app.services.threemf_plates import inspect_3mf
 
     model = await _model_row(request, model_id)
-    resolved = _resolve_model_file(model)
+    resolved = await resolve_model_file(model)
     if resolved is None or not resolved.lower().endswith(".3mf"):
         return {"kind": "plain", "plate_count": 1, "plates": []}
     info = inspect_3mf(resolved)
@@ -798,7 +798,7 @@ async def serve_plate_thumbnail(request: Request, model_id: int, plate_index: in
     from app.services.threemf_plates import inspect_3mf, read_plate_thumbnail
 
     model = await _model_row(request, model_id)
-    resolved = _resolve_model_file(model)
+    resolved = await resolve_model_file(model)
     if resolved is None or not resolved.lower().endswith(".3mf"):
         raise HTTPException(status_code=404, detail="Not a 3MF file")
     info = inspect_3mf(resolved)
@@ -817,7 +817,7 @@ async def serve_plate_glb(request: Request, model_id: int, plate_index: int):
     from app.services.threemf_plates import inspect_3mf
 
     model = await _model_row(request, model_id)
-    resolved = _resolve_model_file(model)
+    resolved = await resolve_model_file(model)
     if resolved is None or not resolved.lower().endswith(".3mf"):
         raise HTTPException(status_code=404, detail="Not a 3MF file")
     info = inspect_3mf(resolved)

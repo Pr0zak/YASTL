@@ -5,7 +5,7 @@ import os
 from fastapi import APIRouter, HTTPException, Request
 import aiosqlite
 
-from app.api._helpers import open_db, apply_auto_tags, resolve_thumbnail
+from app.api._helpers import open_db, apply_auto_tags, remove_model_caches, resolve_thumbnail
 from app.database import update_fts_for_model
 
 router = APIRouter(prefix="/api/bulk", tags=["bulk"])
@@ -264,6 +264,7 @@ async def bulk_delete(request: Request):
         await db.execute("PRAGMA foreign_keys=ON")
 
         deleted = 0
+        deleted_ids: list[int] = []
         thumbnail_paths = []
         source_files = []
 
@@ -291,6 +292,7 @@ async def bulk_delete(request: Request):
             )
             await db.execute("DELETE FROM models WHERE id = ?", (model_id,))
             deleted += 1
+            deleted_ids.append(model_dict["id"])
 
         await db.commit()
 
@@ -310,6 +312,11 @@ async def bulk_delete(request: Request):
                 os.remove(path)
             except OSError:
                 pass
+
+    # Cached previews and zip extractions would otherwise stay on disk
+    # forever, since nothing will ask for these ids again.
+    for model_id in deleted_ids:
+        remove_model_caches(model_id)
 
     return {"detail": f"{deleted} model(s) deleted", "deleted": deleted}
 

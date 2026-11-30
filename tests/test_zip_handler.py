@@ -229,3 +229,22 @@ class TestMakeZipFilePath:
     def test_simple_entry(self):
         result = make_zip_file_path("/data/models.zip", "cube.stl")
         assert result == "/data/models.zip::cube.stl"
+
+
+def test_ensure_cached_leaves_no_partial_file_on_failure(tmp_path, monkeypatch):
+    """A failed extraction must not leave a truncated file that looks cached."""
+    import shutil
+
+    zp = tmp_path / "models.zip"
+    with zipfile.ZipFile(zp, "w") as zf:
+        zf.writestr("cube.stl", "solid cube\nendsolid cube\n" * 100)
+    cache_dir = tmp_path / "cache"
+
+    def broken_copy(src, dst, length=0):
+        dst.write(b"partial")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(shutil, "copyfileobj", broken_copy)
+    with pytest.raises(OSError):
+        ensure_cached(str(zp), "cube.stl", str(cache_dir), model_id=42)
+    assert list((cache_dir / "zip_cache").iterdir()) == []
