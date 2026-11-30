@@ -1,5 +1,6 @@
 """Tests for app.api.routes_collections API endpoints."""
 
+import aiosqlite
 import pytest
 
 from tests.conftest import insert_test_model
@@ -275,3 +276,43 @@ class TestCollectionModels:
             json={"model_ids": [1, 2]},
         )
         assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
+class TestSmartCollectionsServerSide:
+    async def test_size_and_date_rules_apply_when_opened(self, client):
+        """Opening a smart collection applies every rule, including size and
+        date, and the sidebar count agrees with the list."""
+        db_path = client._db_path
+        big_new = await insert_test_model(
+            db_path, name="dragon_big", file_path="/tmp/a.stl", file_size=5_000_000
+        )
+        await insert_test_model(
+            db_path, name="dragon_small", file_path="/tmp/b.stl", file_size=10
+        )
+        old_big = await insert_test_model(
+            db_path, name="dragon_old", file_path="/tmp/c.stl", file_size=5_000_000
+        )
+        async with aiosqlite.connect(db_path) as conn:
+            await conn.execute(
+                "UPDATE models SET created_at = datetime('now', '-60 days') WHERE id = ?",
+                (old_big,),
+            )
+            await conn.commit()
+
+        resp = await client.post("/api/collections", json={
+            "name": "Big and recent", "is_smart": True,
+            "rules": {"sizeMin": 1_000_000, "dateRange": "last_30d"},
+        })
+        assert resp.status_code in (200, 201), resp.text
+        col_id = resp.json()["id"]
+
+        listed = (await client.get(f"/api/models?collection={col_id}")).json()
+        assert [m["id"] for m in listed["models"]] == [big_new]
+
+        searched = (await client.get(f"/api/search?q=dragon&collection={col_id}")).json()
+        assert [m["id"] for m in searched["models"]] == [big_new]
+
+        cols = (await client.get("/api/collections")).json()["collections"]
+        col = next(c for c in cols if c["id"] == col_id)
+        assert col["model_count"] == 1

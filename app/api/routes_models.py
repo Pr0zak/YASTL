@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 import aiosqlite
 from pathlib import Path
 
-from app.api._filters import category_clause, parse_id_list
+from app.api._filters import collection_clauses, model_filter_clauses, parse_id_list
 from app.api._helpers import (
     open_db,
     remove_model_caches,
@@ -112,71 +112,26 @@ async def list_models(
             # Default: only show active models (exclude missing/error)
             where_clauses.append("m.status = 'active'")
 
-        if format is not None:
-            where_clauses.append("LOWER(m.file_format) = ?")
-            params.append(format.lower())
+        # Shared filters (also used by search and smart collections)
+        f_where, f_params = model_filter_clauses(
+            format=format,
+            tags=tag_list,
+            tag_match=tag_match,
+            category_ids=parse_id_list(category_ids),
+            categories=category_list,
+            library_id=library_id,
+            favorites_only=favorites_only,
+            duplicates_only=duplicates_only,
+        )
+        where_clauses.extend(f_where)
+        params.extend(f_params)
 
-        # Multi-tag filter (AND or OR logic)
-        if tag_list:
-            tag_placeholders = ", ".join("?" for _ in tag_list)
-            if tag_match == "or":
-                where_clauses.append(
-                    f"""m.id IN (
-                        SELECT mt.model_id FROM model_tags mt
-                        JOIN tags t ON t.id = mt.tag_id
-                        WHERE t.name IN ({tag_placeholders})
-                    )"""
-                )
-                params.extend(tag_list)
-            else:
-                where_clauses.append(
-                    f"""m.id IN (
-                        SELECT mt.model_id FROM model_tags mt
-                        JOIN tags t ON t.id = mt.tag_id
-                        WHERE t.name IN ({tag_placeholders})
-                        GROUP BY mt.model_id
-                        HAVING COUNT(DISTINCT t.name) = ?
-                    )"""
-                )
-                params.extend(tag_list)
-                params.append(len(tag_list))
-
-        # Multi-category filter (OR logic, ids preferred, subtree included)
-        cat_clause = category_clause(parse_id_list(category_ids), category_list)
-        if cat_clause:
-            where_clauses.append(cat_clause[0])
-            params.extend(cat_clause[1])
-
-        # Collection filter
+        # Collection: smart collections are evaluated from their rules here,
+        # manual ones by membership.
         if collection is not None:
-            where_clauses.append(
-                "m.id IN (SELECT cm.model_id FROM collection_models cm "
-                "WHERE cm.collection_id = ?)"
-            )
-            params.append(collection)
-
-        # Favorites filter
-        if favorites_only:
-            where_clauses.append(
-                "m.id IN (SELECT f.model_id FROM favorites f)"
-            )
-
-        # Duplicates filter — only show models whose hash appears more than once
-        if duplicates_only:
-            where_clauses.append(
-                """m.file_hash IS NOT NULL AND m.file_hash != ''
-                AND m.file_hash IN (
-                    SELECT file_hash FROM models
-                    WHERE file_hash IS NOT NULL AND file_hash != ''
-                      AND status = 'active'
-                    GROUP BY file_hash
-                    HAVING COUNT(*) > 1
-                )"""
-            )
-
-        if library_id is not None:
-            where_clauses.append("m.library_id = ?")
-            params.append(library_id)
+            c_where, c_params = await collection_clauses(db, collection)
+            where_clauses.extend(c_where)
+            params.extend(c_params)
 
         # Zip path filter — show only models from a specific zip archive
         if zip_path is not None:
