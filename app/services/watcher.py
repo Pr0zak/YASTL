@@ -152,6 +152,12 @@ class ModelFileWatcher:
         self._observer: PollingObserver | None = None
         self._handler: _DebouncedHandler | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
+        # Events are handled one at a time, in arrival order, by a single
+        # consumer task. Scheduling each event as its own coroutine let a
+        # "created" and a "modified" for the same file run interleaved and
+        # race each other's inserts and updates.
+        self._queue: asyncio.Queue | None = None
+        self._consumer: asyncio.Task | None = None
         self._watched_paths: set[str] = set()
         # Map watched path -> ObservedWatch handle for unscheduling
         self._watches: dict[str, object] = {}
@@ -170,6 +176,9 @@ class ModelFileWatcher:
                 "No running asyncio loop detected; watcher DB operations "
                 "will create their own loop context."
             )
+        if self._loop is not None:
+            self._queue = asyncio.Queue()
+            self._consumer = self._loop.create_task(self._consume_events())
 
         self._handler = _DebouncedHandler(
             callback=self._dispatch_event,
@@ -231,6 +240,10 @@ class ModelFileWatcher:
 
     def stop(self) -> None:
         """Stop the filesystem watcher and clean up threads."""
+        if self._consumer is not None:
+            self._consumer.cancel()
+            self._consumer = None
+        self._queue = None
         if self._handler is not None:
             self._handler.stop()
             self._handler = None
@@ -261,15 +274,21 @@ class ModelFileWatcher:
             else "",
         )
 
-        coro = self._handle_event(event)
-        self._run_async(coro)
-
-    def _run_async(self, coro) -> None:
-        """Schedule an async coroutine from the watchdog thread."""
-        if self._loop is not None and self._loop.is_running():
-            asyncio.run_coroutine_threadsafe(coro, self._loop)
+        loop, queue = self._loop, self._queue
+        if loop is not None and queue is not None and loop.is_running():
+            loop.call_soon_threadsafe(queue.put_nowait, event)
         else:
-            asyncio.run(coro)
+            asyncio.run(self._handle_event(event))
+
+    async def _consume_events(self) -> None:
+        """Handle queued events one at a time until cancelled."""
+        queue = self._queue
+        assert queue is not None
+        while True:
+            event = await queue.get()
+            # _handle_event logs and swallows its own errors, so one bad
+            # event never ends the consumer.
+            await self._handle_event(event)
 
     # ------------------------------------------------------------------
     # Async event handlers
@@ -459,21 +478,6 @@ class ModelFileWatcher:
             )
             model_id = cursor.lastrowid
 
-            # Generate thumbnail
-            thumb_mode = await get_setting("thumbnail_mode", "solid")
-            thumb_filename: str | None = await run_cpu_job(
-                thumbnail.generate_thumbnail,
-                src_path,
-                self.thumbnail_path,
-                model_id,
-                thumb_mode,
-            )
-            if thumb_filename is not None:
-                await db.execute(
-                    "UPDATE models SET thumbnail_path = ? WHERE id = ?",
-                    (thumb_filename, model_id),
-                )
-
             # Auto-create categories from directory structure
             if library_root:
                 await self._create_categories_from_path(
@@ -483,7 +487,12 @@ class ModelFileWatcher:
             # Update FTS
             await update_fts_for_model(db, model_id)
 
+            # Commit before the thumbnail job: holding the write transaction
+            # open across a worker job locks every other writer out of the
+            # database for its whole duration.
             await db.commit()
+
+            await self._render_thumbnail(db, model_id, src_path)
             logger.info("Indexed new file via watcher: id=%d  %s", model_id, src_path)
         finally:
             await db.close()
@@ -553,25 +562,11 @@ class ModelFileWatcher:
                 ),
             )
 
-            # Regenerate thumbnail
-            thumb_mode = await get_setting("thumbnail_mode", "solid")
-            thumb_filename: str | None = await run_cpu_job(
-                thumbnail.generate_thumbnail,
-                src_path,
-                self.thumbnail_path,
-                model_id,
-                thumb_mode,
-            )
-            if thumb_filename is not None:
-                await db.execute(
-                    "UPDATE models SET thumbnail_path = ? WHERE id = ?",
-                    (thumb_filename, model_id),
-                )
-
             # Update FTS
             await update_fts_for_model(db, model_id)
-
             await db.commit()
+
+            await self._render_thumbnail(db, model_id, src_path)
             logger.info(
                 "Updated metadata for modified file: id=%d  %s", model_id, src_path
             )
@@ -826,6 +821,35 @@ class ModelFileWatcher:
         finally:
             await db.close()
 
+    async def _render_thumbnail(
+        self, db: aiosqlite.Connection, model_id: int, source_path: str
+    ) -> None:
+        """Render a model's thumbnail and record it, in its own transaction.
+
+        Called only after the model row is committed, so no write lock is
+        held while the worker renders. A failed render leaves the model
+        without a thumbnail, which the UI already shows and can redo.
+        """
+        thumb_mode = await get_setting("thumbnail_mode", "solid")
+        try:
+            thumb_filename: str | None = await run_cpu_job(
+                thumbnail.generate_thumbnail,
+                source_path,
+                self.thumbnail_path,
+                model_id,
+                thumb_mode,
+            )
+        except Exception as e:  # noqa: BLE001 - timeout or crashed worker
+            logger.warning("Thumbnail failed for model %d: %s", model_id, e)
+            return
+        if thumb_filename is not None:
+            await db.execute(
+                "UPDATE models SET thumbnail_path = ?, thumbnail_mode = ?, "
+                "thumbnail_generated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (thumb_filename, thumb_mode, model_id),
+            )
+            await db.commit()
+
     async def _process_zip_entry(
         self,
         db: aiosqlite.Connection,
@@ -855,6 +879,7 @@ class ModelFileWatcher:
                     "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
                     (ex_id,),
                 )
+                await db.commit()
                 logger.info(
                     "Reactivated previously-missing zip entry: id=%d  %s",
                     ex_id, synthetic_path,
@@ -917,22 +942,10 @@ class ModelFileWatcher:
                 ),
             )
             model_id = cursor.lastrowid
-
-            thumb_mode = await get_setting("thumbnail_mode", "solid")
-            thumb_filename: str | None = await run_cpu_job(
-                thumbnail.generate_thumbnail,
-                tmp_path_str,
-                self.thumbnail_path,
-                model_id,
-                thumb_mode,
-            )
-            if thumb_filename is not None:
-                await db.execute(
-                    "UPDATE models SET thumbnail_path = ? WHERE id = ?",
-                    (thumb_filename, model_id),
-                )
-
             await update_fts_for_model(db, model_id)
+            await db.commit()
+
+            await self._render_thumbnail(db, model_id, tmp_path_str)
 
             logger.debug(
                 "Indexed zip entry via watcher id=%d  %s::%s",

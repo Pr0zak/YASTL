@@ -504,35 +504,62 @@ class TestWatcherEventDispatch:
             # Should not raise
             await self.watcher._handle_event(event)
 
-    def test_dispatch_event_schedules_coroutine(self):
-        """_dispatch_event calls _run_async with the coroutine."""
+    def test_dispatch_event_queues_on_running_loop(self):
+        """With a running loop, events go onto the queue from the thread."""
         event = _make_event("created", "/models/cube.stl")
-
-        with patch.object(self.watcher, "_run_async") as mock_run:
-            self.watcher._dispatch_event(event)
-            mock_run.assert_called_once()
-
-    def test_run_async_with_running_loop(self):
-        """_run_async uses run_coroutine_threadsafe when loop is running."""
         mock_loop = MagicMock()
         mock_loop.is_running.return_value = True
         self.watcher._loop = mock_loop
+        self.watcher._queue = MagicMock()
 
-        coro = AsyncMock()()
+        self.watcher._dispatch_event(event)
+        mock_loop.call_soon_threadsafe.assert_called_once_with(
+            self.watcher._queue.put_nowait, event
+        )
 
-        with patch("asyncio.run_coroutine_threadsafe") as mock_rcts:
-            self.watcher._run_async(coro)
-            mock_rcts.assert_called_once_with(coro, mock_loop)
-
-    def test_run_async_without_loop_uses_asyncio_run(self):
-        """_run_async uses asyncio.run() when no loop is available."""
+    def test_dispatch_event_without_loop_uses_asyncio_run(self):
+        """Without a loop the event is handled inline with asyncio.run()."""
         self.watcher._loop = None
-
-        coro = AsyncMock()()
+        event = _make_event("created", "/models/cube.stl")
 
         with patch("asyncio.run") as mock_run:
-            self.watcher._run_async(coro)
-            mock_run.assert_called_once_with(coro)
+            self.watcher._dispatch_event(event)
+            mock_run.assert_called_once()
+            mock_run.call_args[0][0].close()  # silence "never awaited"
+
+    async def test_consumer_handles_events_one_at_a_time(self):
+        """Events are handled serially in arrival order, and an error in one
+        does not stop the next."""
+        import asyncio
+
+        order: list[str] = []
+        active = 0
+        overlap = False
+
+        async def fake_created(path):
+            nonlocal active, overlap
+            active += 1
+            overlap = overlap or active > 1
+            order.append(path)
+            await asyncio.sleep(0.05)
+            active -= 1
+            if path.endswith("bad.stl"):
+                raise RuntimeError("boom")
+
+        with patch("app.services.watcher.PollingObserver"), patch.object(
+            self.watcher, "_on_created", side_effect=fake_created
+        ):
+            self.watcher.start()
+            for name in ("a.stl", "bad.stl", "c.stl"):
+                self.watcher._dispatch_event(_make_event("created", f"/m/{name}"))
+            for _ in range(50):
+                if len(order) == 3 and active == 0:
+                    break
+                await asyncio.sleep(0.02)
+            self.watcher.stop()
+
+        assert order == ["/m/a.stl", "/m/bad.stl", "/m/c.stl"]
+        assert not overlap
 
 
 # ===========================================================================
