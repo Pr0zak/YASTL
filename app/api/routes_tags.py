@@ -329,20 +329,19 @@ async def normalize_tags(request: Request, dry_run: bool = False):
                 return "-".join(words)
             return ""
 
-        # "namespace:value" tags (author:jane-doe, license:cc-by) are a display
-        # convention the UI understands. Repairing the whole string turned the
-        # colon into a space and then dropped the tag as a title, so the
-        # namespace is kept and only the value is repaired. A value that does
-        # not repair to anything is left as it was rather than deleted.
-        namespaced = re.compile(r"^([a-z0-9]+(?:[-_][a-z0-9]+)*):(.+)$")
+        # "namespace:value" tags (author:Jane Doe, license:CC BY) are a display
+        # convention the UI understands, and their values are written verbatim
+        # by imports and Connect captures. Repairing the whole string turned the
+        # colon into a space and deleted the tag as a title; repairing only the
+        # value would make the next capture of the same author create a second
+        # tag. So a tag with a well-formed namespace and a value is left alone.
+        namespaced = re.compile(r"^[a-z0-9]+(?:[-_][a-z0-9]+)*:\S")
 
         def repair_tag(name: str) -> str:
             low = name.strip().lower()
-            m = namespaced.match(low)
-            if not m:
-                return repair(name)
-            value = repair(m.group(2))
-            return f"{m.group(1)}:{value}" if value else low
+            if namespaced.match(low):
+                return low
+            return repair(name)
 
         for row in rows:
             original = row["name"]

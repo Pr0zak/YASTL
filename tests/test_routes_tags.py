@@ -251,5 +251,5 @@ class TestNormalizeNamespacedTags:
 
         names = {t["name"] for t in (await client.get("/api/tags")).json()["tags"]}
         assert "author:jane-doe" in names
-        assert "license:cc-by" in names
+        assert "license:CC BY" in names  # left exactly as written
         assert "bishop" in names

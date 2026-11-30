@@ -87,9 +87,10 @@ class TestFtsRefresh:
     async def test_tag_normalize_updates_the_index(self, client):
         db_path = client._db_path
         model_id = await insert_test_model(db_path, name="thing", file_path="/tmp/thing.stl")
-        await client.post(f"/api/models/{model_id}/tags", json={"tags": ["author:Jane Doe"]})
+        await client.post(f"/api/models/{model_id}/tags", json={"tags": ["(wyvern)"]})
 
         resp = await client.post("/api/tags/normalize")
         assert resp.status_code == 200
         _, _, tags = await _fts_row(db_path, model_id)
-        assert "author:jane-doe" in tags
+        assert "(wyvern)" not in tags
+        assert "wyvern" in tags
