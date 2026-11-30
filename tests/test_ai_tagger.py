@@ -13,7 +13,7 @@ def _dummy_png(path):
     Path(path).write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
 
 
-async def _model_with_thumb(client, name, thumb_name, desc=""):
+async def _model_with_thumb(client, name, thumb_name, desc="", bare=False):
     mid = await insert_test_model(
         client._db_path, name=name, file_path=f"/m/{name}.stl", description=desc
     )
@@ -21,7 +21,8 @@ async def _model_with_thumb(client, name, thumb_name, desc=""):
     _dummy_png(thumb)
     async with aiosqlite.connect(client._db_path) as conn:
         await conn.execute(
-            "UPDATE models SET thumbnail_path = ? WHERE id = ?", (str(thumb), mid)
+            "UPDATE models SET thumbnail_path = ? WHERE id = ?",
+            (thumb_name if bare else str(thumb), mid),
         )
         await conn.commit()
     return mid
@@ -54,6 +55,18 @@ class TestVisionTagging:
         assert set(model["tags"]) >= {"dragon", "articulated"}
         assert "unknownword" not in model["tags"]          # dropped in controlled mode
         assert model["tag_sources"]["dragon"] == "ai"
+
+    async def test_bare_thumbnail_filename_is_resolved(self, client, monkeypatch):
+        """The scanner stores a bare filename; the tagger must still find it."""
+        from app.config import settings
+        monkeypatch.setattr(settings, "MODEL_LIBRARY_THUMBNAIL_PATH", client._thumb_dir)
+        await self._enable(client, "open")
+        mid = await _model_with_thumb(client, "bare", "bare.png", bare=True)
+        monkeypatch.setattr(ai_client, "vision_tags", fake_vision)
+
+        r = await client.post(f"/api/models/{mid}/ai-tag")
+        assert r.status_code == 200
+        assert set(r.json()["model"]["tags"]) == {"dragon", "articulated"}
 
     async def test_open_adds_up_to_two_new_tags(self, client, monkeypatch):
         await self._enable(client, "open")
