@@ -2008,7 +2008,11 @@ function applySavedSearch(search) {
     filters.collection = f.collection || null;
     // Zip drill-in is a transient view, not part of a saved search.
     filters.zipPath = null;
-    filters.sortBy = search.sort_by || 'updated_at';
+    // Searches saved before the Relevance option stored the library default
+    // (date modified, descending), which then meant "relevance".
+    const legacyDefault = !search.sort_by
+        || (search.sort_by === 'updated_at' && (search.sort_order || 'desc') === 'desc');
+    filters.sortBy = search.query && legacyDefault ? 'relevance' : (search.sort_by || 'updated_at');
     filters.sortOrder = search.sort_order || 'desc';
     pagination.offset = 0;
     fetchModels();
@@ -2288,7 +2292,9 @@ function stateToParams() {
     if (filters.favoritesOnly) p.set('favorites', '1');
     if (filters.duplicatesOnly) p.set('duplicates', '1');
     if (filters.zipPath) p.set('zip', filters.zipPath);
-    if (filters.sortBy !== 'updated_at') p.set('sort', filters.sortBy);
+    // The default sort is relevance for a search and date modified otherwise;
+    // only a different choice goes into the link.
+    if (filters.sortBy !== (q ? 'relevance' : 'updated_at')) p.set('sort', filters.sortBy);
     if (filters.sortOrder !== 'desc') p.set('order', filters.sortOrder);
     if (showDetail.value && selectedModel.value) {
         p.set('model', String(selectedModel.value.id));
@@ -2320,7 +2326,9 @@ function applyUrlState() {
     filters.favoritesOnly = p.get('favorites') === '1';
     filters.duplicatesOnly = p.get('duplicates') === '1';
     filters.zipPath = p.get('zip') || null;
-    filters.sortBy = p.get('sort') || 'updated_at';
+    // Set in the same tick as the query, before the fetch: the watcher that
+    // switches to relevance runs too late for a link opened with ?q=.
+    filters.sortBy = p.get('sort') || (p.get('q') ? 'relevance' : 'updated_at');
     filters.sortOrder = p.get('order') || 'desc';
     return p;
 }
