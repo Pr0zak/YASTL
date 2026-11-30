@@ -3,8 +3,7 @@
  * YASTL - Yet Another STL Library
  * Main Vue 3 Application (Vite SFC)
  */
-import { ref, reactive, computed, onMounted, nextTick, watch } from 'vue';
-import { debounce } from './search.js';
+import { ref, reactive, computed, onMounted, watch } from 'vue';
 import { ICONS } from './icons.js';
 import { useToast } from './composables/useToast.js';
 import { useConfirm } from './composables/useConfirm.js';
@@ -29,15 +28,8 @@ import SmartCollectionModal from './components/SmartCollectionModal.vue';
 import SelectionBar from './components/SelectionBar.vue';
 import {
     apiGetModel,
-    apiGetModelPlates,
-    apiUpdateModel,
-    apiDeleteModel,
-    apiRenameModelFile,
     apiGetTags,
     apiCleanupTags,
-    apiAddTagsToModel,
-    apiRemoveTagFromModel,
-    apiSuggestTags,
     apiGetCategories,
     apiTriggerScan,
     apiGetScanStatus,
@@ -50,23 +42,10 @@ import {
     apiDeleteSavedSearch,
     apiGetSystemStatus,
     apiGetStats,
-    apiRegenerateThumbnail,
-    apiGetRelatedModels,
     apiRestartApp,
     apiToggleCollectionPin,
-    apiLogPrint,
-    apiUndoPrint,
-    apiListPrints,
-    apiDeletePrint,
     apiGetPrintInventory,
-    apiGetRelatedTags,
-    apiGetModelDocs,
     apiBulkAddToCollection,
-    apiClearAutoTags,
-    apiAiTagModel,
-    apiGetVariantCandidates,
-    apiLinkVariant,
-    apiUnlinkVariant,
     apiListFilaments,
     apiCreateFilament,
     apiUpdateFilament,
@@ -82,6 +61,7 @@ import { useCollections } from './composables/useCollections.js';
 import { useSelection } from './composables/useSelection.js';
 import { useViewerController } from './composables/useViewerController.js';
 import { useLibraryQuery } from './composables/useLibraryQuery.js';
+import { useModelDetail } from './composables/useModelDetail.js';
 import { useSettings } from './composables/useSettings.js';
 import { useUpdates } from './composables/useUpdates.js';
 
@@ -153,7 +133,6 @@ function toastIcon(type) {
 }
 
 /* ---- Core reactive state ---- */
-const selectedModel = ref(null);
 const searchQuery = ref('');
 // Semantic (AI) search toggle — 'keyword' or 'semantic' (sends mode=hybrid).
 const searchMode = ref(localStorage.getItem('yastl_search_mode') || 'keyword');
@@ -171,42 +150,9 @@ function toggleGridDensity() {
     gridDensity.value = order[(order.indexOf(gridDensity.value) + 1) % order.length];
     localStorage.setItem('yastl_grid_density', gridDensity.value);
 }
-const showDetail = ref(false);
 const allTags = ref([]);
 const allCategories = ref([]);
-const newTagInput = ref('');
-const tagSuggestions = ref([]);
-const tagSuggestionsLoading = ref(false);
-const relatedModels = ref([]);
-const relatedTags = ref([]);
-const modelDocs = ref(null);
-// Variant pairing picker state
-const variantPickerOpen = ref(false);
-const variantQuery = ref('');
-const variantCandidates = ref([]);
-const variantSearching = ref(false);
-
-function fetchRelatedTags(modelId, seq) {
-    apiGetRelatedTags(modelId).then(data => {
-        if (seq !== undefined && seq !== viewSeq) return;
-        relatedTags.value = data.suggestions || [];
-    }).catch(() => { relatedTags.value = []; });
-}
 const sidebarOpen = ref(window.innerWidth > 768);
-
-// Editable field state
-const editName = ref('');
-const editDesc = ref('');
-const editSourceUrl = ref('');
-const editLicense = ref('');
-const isEditingName = ref(false);
-const isEditingDesc = ref(false);
-const isEditingSourceUrl = ref(false);
-const isEditingLicense = ref(false);
-
-// Detail panel tab state
-const detailTab = ref('overview');
-const showFileDetails = ref(false);
 
 // Category expansion state (by category id)
 const expandedCategories = reactive({});
@@ -376,6 +322,72 @@ const {
     isDetailOpen: () => showDetail.value,
     isSettingsOpen: () => showSettings.value,
     closeDetail: () => closeDetail(),
+});
+
+/* ---- Detail panel (the open model) ---- */
+const {
+    selectedModel,
+    showDetail,
+    newTagInput,
+    tagSuggestions,
+    tagSuggestionsLoading,
+    relatedModels,
+    relatedTags,
+    modelDocs,
+    variantPickerOpen,
+    variantQuery,
+    variantCandidates,
+    variantSearching,
+    editName,
+    editDesc,
+    editSourceUrl,
+    editLicense,
+    isEditingName,
+    isEditingDesc,
+    isEditingSourceUrl,
+    isEditingLicense,
+    detailTab,
+    showFileDetails,
+    fetchTagSuggestions,
+    applyTagSuggestion,
+    viewModel,
+    openRelatedModel,
+    openVariant,
+    searchVariants,
+    linkVariant,
+    unlinkVariant,
+    closeDetail,
+    addTag,
+    clearAutoTags,
+    aiTagging,
+    aiTagModel,
+    removeTag,
+    renameModelFile,
+    regenerateThumbnail,
+    deleteModel,
+    saveName,
+    saveDesc,
+    startEditName,
+    startEditDesc,
+    saveSourceUrl,
+    startEditSourceUrl,
+    saveLicense,
+    startEditLicense,
+    navigateModel,
+    detailNavPosition,
+    printHistory,
+    modelPlates,
+    logPrint,
+    undoPrint,
+    deletePrintEntry,
+} = useModelDetail({
+    models, pagination, updateModelInList, enrichWithSmartCollections,
+    getDisplayModels: () => displayModels.value,
+    fetchTags, refreshFilaments, syncUrl,
+    isSettingsOpen: () => showSettings.value,
+    showToast, showConfirm,
+    activePlate, bedVisible, viewerLoading, viewerFailed,
+    disposeViewer, loadViewerForModel,
 });
 
 // Wrap collection functions that need extra context
@@ -870,30 +882,6 @@ async function restartApp() {
 }
 
 /* ==============================================================
-   Tag Suggestions
-   ============================================================== */
-
-async function fetchTagSuggestions() {
-    if (!selectedModel.value) return;
-    tagSuggestionsLoading.value = true;
-    tagSuggestions.value = [];
-    try {
-        const data = await apiSuggestTags(selectedModel.value.id);
-        tagSuggestions.value = data.suggestions || [];
-    } catch (e) {
-        console.error('fetchTagSuggestions error:', e);
-    } finally {
-        tagSuggestionsLoading.value = false;
-    }
-}
-
-async function applyTagSuggestion(tag) {
-    newTagInput.value = tag;
-    await addTag();
-    tagSuggestions.value = tagSuggestions.value.filter(t => t !== tag);
-}
-
-/* ==============================================================
    Actions
    ============================================================== */
 
@@ -948,319 +936,6 @@ async function cancelScan() {
     }
 }
 
-// Monotonic token: rapid open/close/open leaves async work from the
-// previous model in flight — stale callbacks must not touch the panel.
-let viewSeq = 0;
-
-async function viewModel(model) {
-    const seq = ++viewSeq;
-    // Show detail panel immediately with grid data for instant feedback
-    selectedModel.value = { ...model };
-    editName.value = model.name || '';
-    editDesc.value = model.description || '';
-    editSourceUrl.value = model.source_url || '';
-    editLicense.value = model.license || '';
-    isEditingName.value = false;
-    isEditingDesc.value = false;
-    isEditingSourceUrl.value = false;
-    isEditingLicense.value = false;
-    tagSuggestions.value = [];
-    relatedModels.value = [];
-    relatedTags.value = [];
-    modelDocs.value = null;
-    variantPickerOpen.value = false;
-    variantQuery.value = '';
-    variantCandidates.value = [];
-    printHistory.value = [];
-    modelPlates.value = [];
-    activePlate.value = null;
-    detailTab.value = 'overview';
-    showFileDetails.value = false;
-    showDetail.value = true;
-    document.body.classList.add('modal-open');
-    syncUrl(true);
-    loadPrintHistory(model.id);
-    loadModelPlates(model);
-
-    // Fetch full model data — await if we're missing file_format (e.g. related model click),
-    // otherwise fire-and-forget to enrich tags/categories in background
-    const needsAwait = !model.file_format;
-    const modelPromise = apiGetModel(model.id).then(data => {
-        if (seq !== viewSeq) return;
-        selectedModel.value = enrichWithSmartCollections(data);
-        editName.value = data.name || '';
-        editDesc.value = data.description || '';
-        editSourceUrl.value = data.source_url || '';
-    }).catch((err) => {
-        if (seq !== viewSeq) return;
-        // A stale link or a model deleted elsewhere: say so instead of
-        // showing an empty panel with a blank viewer.
-        if (String(err && err.message).includes('404')) {
-            closeDetail();
-            showToast('Model not found. It may have been deleted or moved.', 'error');
-        }
-    });
-
-    if (needsAwait) await modelPromise;
-    if (seq !== viewSeq) return;
-
-    // Fetch related models in background
-    apiGetRelatedModels(selectedModel.value.id).then(data => {
-        if (seq !== viewSeq) return;
-        relatedModels.value = data.related || [];
-    }).catch(() => {});
-
-    // Fetch co-occurring tag suggestions in background
-    fetchRelatedTags(selectedModel.value.id, seq);
-
-    // Fetch adjacent docs (README/license/photos) in background
-    apiGetModelDocs(selectedModel.value.id).then(data => {
-        if (seq !== viewSeq) return;
-        modelDocs.value = data;
-    }).catch(() => { if (seq === viewSeq) modelDocs.value = null; });
-
-    await nextTick();
-    if (seq !== viewSeq) return;
-
-    await loadViewerForModel(selectedModel.value, () => seq === viewSeq);
-}
-
-async function openRelatedModel(modelId) {
-    // Close current and open the related model
-    bedVisible.value = false;
-    disposeViewer();
-    viewerLoading.value = false;
-    const fakeModel = { id: modelId };
-    await viewModel(fakeModel);
-}
-
-// Variant pairing — open, search candidates, link, unlink.
-function openVariant(modelId) {
-    openRelatedModel(modelId);
-}
-
-const debouncedVariantSearch = debounce(async (query) => {
-    if (!selectedModel.value) return;
-    const targetId = selectedModel.value.id;
-    try {
-        const data = await apiGetVariantCandidates(targetId, query);
-        if (selectedModel.value && selectedModel.value.id === targetId) {
-            variantCandidates.value = data.candidates || [];
-        }
-    } catch {
-        variantCandidates.value = [];
-    } finally {
-        variantSearching.value = false;
-    }
-}, 300);
-
-function searchVariants(query) {
-    variantSearching.value = true;
-    if (!query.trim()) {
-        variantCandidates.value = [];
-        variantSearching.value = false;
-        return;
-    }
-    debouncedVariantSearch(query);
-}
-
-async function linkVariant(variantId) {
-    if (!selectedModel.value) return;
-    try {
-        const updated = await apiLinkVariant(selectedModel.value.id, variantId);
-        selectedModel.value = enrichWithSmartCollections(updated);
-        variantQuery.value = '';
-        variantCandidates.value = [];
-        variantPickerOpen.value = false;
-        showToast('Variant linked', 'success');
-    } catch (e) {
-        showToast(e.message || 'Failed to link variant', 'error');
-    }
-}
-
-async function unlinkVariant(variantId) {
-    if (!selectedModel.value) return;
-    try {
-        const updated = await apiUnlinkVariant(selectedModel.value.id, variantId);
-        selectedModel.value = enrichWithSmartCollections(updated);
-        showToast('Variant unlinked', 'success');
-    } catch (e) {
-        showToast(e.message || 'Failed to unlink variant', 'error');
-    }
-}
-
-function closeDetail() {
-    viewSeq++;
-    viewerFailed.value = false;
-    showDetail.value = false;
-    syncUrl(false);
-    bedVisible.value = false;
-    disposeViewer();
-    selectedModel.value = null;
-    isEditingName.value = false;
-    isEditingDesc.value = false;
-    isEditingSourceUrl.value = false;
-    viewerLoading.value = false;
-    if (!showSettings.value) {
-        document.body.classList.remove('modal-open');
-    }
-}
-
-async function addTag() {
-    const tag = newTagInput.value.trim();
-    if (!tag || !selectedModel.value) return;
-    try {
-        const updated = await apiAddTagsToModel(selectedModel.value.id, [tag]);
-        selectedModel.value = updated;
-        updateModelInList(updated);
-        newTagInput.value = '';
-        fetchTags();
-        fetchRelatedTags(updated.id);
-        showToast(`Tag "${tag}" added`);
-    } catch (err) {
-        showToast(err.message || 'Failed to add tag', 'error');
-    }
-}
-
-async function clearAutoTags() {
-    if (!selectedModel.value) return;
-    try {
-        const data = await apiClearAutoTags(selectedModel.value.id);
-        selectedModel.value = data.model;
-        updateModelInList(data.model);
-        fetchTags();
-        showToast(`Removed ${data.removed} auto tag${data.removed === 1 ? '' : 's'}`, 'success');
-    } catch {
-        showToast('Failed to clear auto tags', 'error');
-    }
-}
-
-const aiTagging = ref(false);
-async function aiTagModel() {
-    if (!selectedModel.value) return;
-    aiTagging.value = true;
-    try {
-        const data = await apiAiTagModel(selectedModel.value.id);
-        selectedModel.value = data.model;
-        updateModelInList(data.model);
-        fetchTags();
-        const n = data.result?.tags_added || 0;
-        showToast(n ? `AI added ${n} tag${n === 1 ? '' : 's'}` : 'AI found no new tags',
-                  n ? 'success' : 'info');
-    } catch (err) {
-        showToast(err.message || 'AI tagging failed', 'error');
-    } finally {
-        aiTagging.value = false;
-    }
-}
-
-async function removeTag(tagName) {
-    if (!selectedModel.value) return;
-    try {
-        await apiRemoveTagFromModel(selectedModel.value.id, tagName);
-        selectedModel.value.tags = (selectedModel.value.tags || []).filter(
-            (t) => t !== tagName
-        );
-        updateModelInList(selectedModel.value);
-        fetchTags();
-        fetchRelatedTags(selectedModel.value.id);
-    } catch (err) {
-        showToast('Failed to remove tag', 'error');
-    }
-}
-
-async function updateModel(modelId, data) {
-    if (!modelId) return;
-    try {
-        const updated = await apiUpdateModel(modelId, data);
-        selectedModel.value = updated;
-        editName.value = updated.name || '';
-        editDesc.value = updated.description || '';
-        editSourceUrl.value = updated.source_url || '';
-        editLicense.value = updated.license || '';
-        updateModelInList(updated);
-        showToast('Model updated');
-    } catch (err) {
-        showToast(err.message || 'Failed to update model', 'error');
-    }
-    isEditingName.value = false;
-    isEditingDesc.value = false;
-    isEditingSourceUrl.value = false;
-    isEditingLicense.value = false;
-}
-
-async function renameModelFile() {
-    if (!selectedModel.value) return;
-    const model = selectedModel.value;
-    const oldName = model.file_path?.split('/').pop() || '';
-    const ext = oldName.includes('.') ? oldName.slice(oldName.lastIndexOf('.')) : '';
-    const newName = model.name.replace(/[^\w\s.-]/g, '').replace(/\s+/g, '_') + ext;
-    if (!await showConfirm({
-        title: 'Rename File',
-        message: `"${oldName}" \u2192 "${newName}"`,
-        action: 'Rename',
-    })) return;
-    try {
-        const updated = await apiRenameModelFile(model.id);
-        selectedModel.value = updated;
-        updateModelInList(updated);
-        showToast('File renamed');
-    } catch (e) {
-        showToast(e.message || 'Failed to rename file', 'error');
-    }
-}
-
-async function regenerateThumbnail() {
-    if (!selectedModel.value) return;
-    const model = selectedModel.value;
-    try {
-        showToast('Regenerating thumbnail...', 'info');
-        await apiRegenerateThumbnail(model.id);
-        // Refresh model data to get new thumbnail info
-        const updated = await apiGetModel(model.id);
-        selectedModel.value = updated;
-        updateModelInList(updated);
-        showToast('Thumbnail regenerated');
-    } catch (e) {
-        showToast(e.message || 'Failed to regenerate thumbnail', 'error');
-    }
-}
-
-async function deleteModel(model) {
-    const isZip = !!model.zip_path;
-    const fileName = model.file_path ? model.file_path.split(/[/\\]/).pop() : model.name;
-
-    // First confirmation
-    if (!await showConfirm({
-        title: 'Delete Model',
-        message: isZip
-            ? `Delete "${model.name}"? This will remove it from the library. (Source file is inside a zip archive and will not be modified.)`
-            : `Delete "${model.name}"? This will permanently delete the file from disk.`,
-        action: 'Delete',
-        danger: true,
-    })) return;
-
-    // Second confirmation — strong warning for permanent disk deletion
-    if (!isZip) {
-        if (!await showConfirm({
-            title: 'Permanently Delete File?',
-            message: `This cannot be undone. "${fileName}" will be permanently deleted from disk.`,
-            action: 'Delete Forever',
-            danger: true,
-        })) return;
-    }
-
-    try {
-        const result = await apiDeleteModel(model.id);
-        models.value = models.value.filter((m) => m.id !== model.id);
-        pagination.total = Math.max(0, pagination.total - 1);
-        if (showDetail.value) closeDetail();
-        showToast(result.file_deleted ? 'Model and file deleted from disk' : 'Model removed from library');
-    } catch (err) {
-        showToast(err.message || 'Failed to delete model', 'error');
-    }
-}
-
 /* ---- Helpers ---- */
 
 function updateModelInList(updated) {
@@ -1290,67 +965,6 @@ function updateBedConfig(key, value) {
 
 function handleResetView() {
     resetCamera();
-}
-
-function saveName() {
-    if (!selectedModel.value) return;
-    const val = editName.value.trim();
-    if (val && val !== selectedModel.value.name) {
-        updateModel(selectedModel.value.id, { name: val });
-    } else {
-        isEditingName.value = false;
-    }
-}
-
-function saveDesc() {
-    if (!selectedModel.value) return;
-    const val = editDesc.value;
-    if (val !== selectedModel.value.description) {
-        updateModel(selectedModel.value.id, { description: val });
-    } else {
-        isEditingDesc.value = false;
-    }
-}
-
-function startEditName() {
-    editName.value = selectedModel.value?.name || '';
-    isEditingName.value = true;
-}
-
-function startEditDesc() {
-    editDesc.value = selectedModel.value?.description || '';
-    isEditingDesc.value = true;
-}
-
-function saveSourceUrl() {
-    if (!selectedModel.value) return;
-    const val = editSourceUrl.value.trim();
-    // Allow clearing (empty string → null) or setting a URL
-    if (val !== (selectedModel.value.source_url || '')) {
-        updateModel(selectedModel.value.id, { source_url: val || null });
-    } else {
-        isEditingSourceUrl.value = false;
-    }
-}
-
-function startEditSourceUrl() {
-    editSourceUrl.value = selectedModel.value?.source_url || '';
-    isEditingSourceUrl.value = true;
-}
-
-function saveLicense() {
-    if (!selectedModel.value) return;
-    const val = editLicense.value.trim();
-    if (val !== (selectedModel.value.license || '')) {
-        updateModel(selectedModel.value.id, { license: val || null });
-    } else {
-        isEditingLicense.value = false;
-    }
-}
-
-function startEditLicense() {
-    editLicense.value = selectedModel.value?.license || '';
-    isEditingLicense.value = true;
 }
 
 // ---- Favorites count ----
@@ -1556,22 +1170,6 @@ function onKeydown(e) {
     }
 }
 
-// Open the next/prev model in the current result list from the detail panel.
-function navigateModel(dir) {
-    const list = displayModels.value;
-    if (!selectedModel.value || !list.length) return;
-    const idx = list.findIndex((m) => m.id === selectedModel.value.id);
-    if (idx === -1) return;
-    const target = list[idx + dir];
-    if (target) viewModel(target);
-}
-
-const detailNavPosition = computed(() => {
-    const list = displayModels.value;
-    if (!selectedModel.value || !list.length) return { index: -1, total: 0 };
-    return { index: list.findIndex((m) => m.id === selectedModel.value.id), total: list.length };
-});
-
 /* ---- Lifecycle ---- */
 // ---- URL state sync -------------------------------------------------
 // Search, filters, and the open model serialize to the query string so
@@ -1726,76 +1324,7 @@ function removeSmartRuleCategory(cat) {
     const idx = list.indexOf(cat);
     if (idx >= 0) list.splice(idx, 1);
 }
-async function applyPrintResult(data) {
-    if (!selectedModel.value) return;
-    selectedModel.value.print_count = data.print_count;
-    selectedModel.value.last_printed_at = data.last_printed_at;
-    const gridModel = models.value.find((m) => m.id === selectedModel.value.id);
-    if (gridModel) {
-        gridModel.print_count = data.print_count;
-        gridModel.last_printed_at = data.last_printed_at;
-    }
-}
-
-const printHistory = ref([]);
 const printInventory = ref([]);
-const modelPlates = ref([]);
-
-async function loadModelPlates(model) {
-    modelPlates.value = [];
-    const is3mf = (model.file_format || '').toLowerCase() === '3mf';
-    if ((model.plate_count || 0) > 1 || is3mf) {
-        const data = await apiGetModelPlates(model.id);
-        modelPlates.value = data.plates || [];
-    }
-}
-
-// Per-plate viewer: null = the whole project, else a plate index.
-async function loadPrintHistory(modelId) {
-    if (!modelId) { printHistory.value = []; return; }
-    const { ok, data } = await apiListPrints(modelId);
-    printHistory.value = ok ? (data.prints || []) : [];
-}
-
-async function logPrint(details = null) {
-    if (!selectedModel.value) return;
-    try {
-        applyPrintResult(await apiLogPrint(selectedModel.value.id, details));
-        await loadPrintHistory(selectedModel.value.id);
-        if (details && details.filament_id) await refreshFilaments();
-        showToast('Marked as printed', 'success');
-    } catch {
-        showToast('Failed to log print', 'error');
-    }
-}
-
-async function undoPrint() {
-    if (!selectedModel.value) return;
-    try {
-        applyPrintResult(await apiUndoPrint(selectedModel.value.id));
-        await loadPrintHistory(selectedModel.value.id);
-        await refreshFilaments();
-    } catch {
-        showToast('Failed to undo print', 'error');
-    }
-}
-
-async function deletePrintEntry(printId) {
-    if (!selectedModel.value) return;
-    const { ok } = await apiDeletePrint(printId);
-    if (!ok) { showToast('Failed to delete print', 'error'); return; }
-    try {
-        const fresh = await apiGetModel(selectedModel.value.id);
-        if (fresh) {
-            applyPrintResult({
-                print_count: fresh.print_count,
-                last_printed_at: fresh.last_printed_at,
-            });
-        }
-    } catch { /* ignore refetch failure */ }
-    await loadPrintHistory(selectedModel.value.id);
-    await refreshFilaments();
-}
 
 // Drag-and-drop model cards onto sidebar collections
 const draggedModelIds = ref([]);
