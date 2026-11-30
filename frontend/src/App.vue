@@ -3,12 +3,11 @@
  * YASTL - Yet Another STL Library
  * Main Vue 3 Application (Vite SFC)
  */
-import { ref, reactive, computed, onMounted, nextTick, watch } from 'vue';
-import { debounce } from './search.js';
+import { ref, reactive, computed, onMounted, watch } from 'vue';
 import { ICONS } from './icons.js';
 import { useToast } from './composables/useToast.js';
 import { useConfirm } from './composables/useConfirm.js';
-// useViewer (and all of Three.js) is loaded on demand — see ensureViewer().
+// useViewer (and all of Three.js) is loaded on demand — see useViewerController.
 
 /* ---- Child components ---- */
 import ConfirmDialog from './components/ConfirmDialog.vue';
@@ -28,19 +27,10 @@ import CollectionModal from './components/CollectionModal.vue';
 import SmartCollectionModal from './components/SmartCollectionModal.vue';
 import SelectionBar from './components/SelectionBar.vue';
 import {
-    apiGetModels,
     apiGetModel,
-    apiGetModelPlates,
-    apiUpdateModel,
-    apiDeleteModel,
-    apiRenameModelFile,
     apiGetTags,
     apiCleanupTags,
-    apiAddTagsToModel,
-    apiRemoveTagFromModel,
-    apiSuggestTags,
     apiGetCategories,
-    apiSearchModels,
     apiTriggerScan,
     apiGetScanStatus,
     apiGetJobs,
@@ -52,23 +42,10 @@ import {
     apiDeleteSavedSearch,
     apiGetSystemStatus,
     apiGetStats,
-    apiRegenerateThumbnail,
-    apiGetRelatedModels,
     apiRestartApp,
     apiToggleCollectionPin,
-    apiLogPrint,
-    apiUndoPrint,
-    apiListPrints,
-    apiDeletePrint,
     apiGetPrintInventory,
-    apiGetRelatedTags,
-    apiGetModelDocs,
     apiBulkAddToCollection,
-    apiClearAutoTags,
-    apiAiTagModel,
-    apiGetVariantCandidates,
-    apiLinkVariant,
-    apiUnlinkVariant,
     apiListFilaments,
     apiCreateFilament,
     apiUpdateFilament,
@@ -82,6 +59,9 @@ import {
 import { useImport } from './composables/useImport.js';
 import { useCollections } from './composables/useCollections.js';
 import { useSelection } from './composables/useSelection.js';
+import { useViewerController } from './composables/useViewerController.js';
+import { useLibraryQuery } from './composables/useLibraryQuery.js';
+import { useModelDetail } from './composables/useModelDetail.js';
 import { useSettings } from './composables/useSettings.js';
 import { useUpdates } from './composables/useUpdates.js';
 
@@ -93,54 +73,6 @@ const {
     confirmVisible, confirmTitle, confirmMessage, confirmAction, confirmDanger,
     showConfirm, onConfirm, onCancel,
 } = useConfirm();
-
-/* ---- 3D Viewer (lazy-loaded) ----
- * Three.js is ~600 KB — the largest slice of the bundle and only needed
- * once a model detail is opened. The viewer composable is imported
- * dynamically so it splits into its own chunk and never blocks initial
- * page load. viewerLoading stays local so the template is reactive
- * before the module resolves. */
-const viewerLoading = ref(false);
-// True when every way of showing the model in 3D failed; the panel then
-// offers Retry and Download instead of a blank canvas.
-const viewerFailed = ref(false);
-const viewerProgress = ref(null);   // 0..1 while loading, else null
-const viewerDecimated = ref(false); // showing a decimated preview of a big mesh
-// Meshes above this face count load as a decimated GLB preview (fast,
-// no browser freeze) with an opt-in "Load full resolution" control.
-const DECIMATE_FACES = 250000;
-let viewer = null;
-
-async function ensureViewer() {
-    if (!viewer) {
-        const mod = await import('./composables/useViewer.js');
-        viewer = mod.useViewer();
-    }
-    return viewer;
-}
-
-const initViewer = (...a) => viewer?.initViewer(...a);
-const loadModel = (...a) => viewer?.loadModel(...a);
-const resetCamera = (...a) => viewer?.resetCamera(...a);
-const setView = (...a) => viewer?.setView(...a);
-const setViewerTheme = (...a) => viewer?.setViewerTheme(...a);
-const setBedOverlay = (...a) => viewer?.setBedOverlay(...a);
-const clearBedOverlay = (...a) => viewer?.clearBedOverlay(...a);
-const disposeViewer = (...a) => viewer?.dispose(...a);
-
-// Cross-section clip state (resets each time a model opens)
-const viewerClipping = ref(false);
-const viewerClipPos = ref(0.55);
-function toggleClipping() {
-    viewerClipping.value = !viewerClipping.value;
-    viewer?.setClipping(viewerClipping.value);
-    if (viewerClipping.value) viewer?.setClipPosition(viewerClipPos.value);
-}
-function onClipPosition(t) {
-    viewerClipPos.value = t;
-    viewer?.setClipPosition(t);
-}
-function setViewPreset(preset) { viewer?.setView(preset); }
 
 /**
  * Copy text on an insecure origin, where navigator.clipboard does not exist.
@@ -200,37 +132,7 @@ function toastIcon(type) {
     return ICONS.check;
 }
 
-// 'shaded' | 'wireframe' | 'normals' | 'xray' — diagnostic material swap.
-const viewerRenderMode = ref('shaded');
-function setViewerRenderMode(mode) {
-    viewerRenderMode.value = mode;
-    viewer?.setRenderMode(mode);
-}
-
-const viewerOrtho = ref(false);
-function toggleViewerOrtho() {
-    const r = viewer?.toggleOrtho();
-    if (r !== undefined) viewerOrtho.value = r;
-}
-
-const viewerMeasuring = ref(false);
-const viewerMeasuredMm = ref(null);
-let measureWatchStop = null;
-function toggleMeasuring() {
-    viewerMeasuring.value = !viewerMeasuring.value;
-    viewer?.setMeasuring(viewerMeasuring.value);
-    // Mirror the viewer's reactive measured value into a local ref.
-    if (viewer && !measureWatchStop) {
-        measureWatchStop = watch(viewer.measuredDistanceMm, (v) => {
-            viewerMeasuredMm.value = v;
-        });
-    }
-    if (!viewerMeasuring.value) viewerMeasuredMm.value = null;
-}
-
 /* ---- Core reactive state ---- */
-const models = ref([]);
-const selectedModel = ref(null);
 const searchQuery = ref('');
 // Semantic (AI) search toggle — 'keyword' or 'semantic' (sends mode=hybrid).
 const searchMode = ref(localStorage.getItem('yastl_search_mode') || 'keyword');
@@ -248,76 +150,12 @@ function toggleGridDensity() {
     gridDensity.value = order[(order.indexOf(gridDensity.value) + 1) % order.length];
     localStorage.setItem('yastl_grid_density', gridDensity.value);
 }
-const loading = ref(false);
-const showDetail = ref(false);
 const allTags = ref([]);
 const allCategories = ref([]);
-const newTagInput = ref('');
-const tagSuggestions = ref([]);
-const tagSuggestionsLoading = ref(false);
-const relatedModels = ref([]);
-const relatedTags = ref([]);
-const modelDocs = ref(null);
-// Variant pairing picker state
-const variantPickerOpen = ref(false);
-const variantQuery = ref('');
-const variantCandidates = ref([]);
-const variantSearching = ref(false);
-
-function fetchRelatedTags(modelId, seq) {
-    apiGetRelatedTags(modelId).then(data => {
-        if (seq !== undefined && seq !== viewSeq) return;
-        relatedTags.value = data.suggestions || [];
-    }).catch(() => { relatedTags.value = []; });
-}
 const sidebarOpen = ref(window.innerWidth > 768);
-
-// Editable field state
-const editName = ref('');
-const editDesc = ref('');
-const editSourceUrl = ref('');
-const editLicense = ref('');
-const isEditingName = ref(false);
-const isEditingDesc = ref(false);
-const isEditingSourceUrl = ref(false);
-const isEditingLicense = ref(false);
-
-// Detail panel tab state
-const detailTab = ref('overview');
-const showFileDetails = ref(false);
 
 // Category expansion state (by category id)
 const expandedCategories = reactive({});
-
-
-const filters = reactive({
-    format: '',
-    tags: [],
-    tagMatch: 'and',
-    categories: [],
-    // Ids for the same selection. Names are not unique — this library has 42
-    // duplicated category names — so the API filters on these and treats the
-    // names above as the legacy path.
-    categoryIds: [],
-    library_id: null,
-    favoritesOnly: false,
-    duplicatesOnly: false,
-    collection: null,
-    zipPath: null,
-    sortBy: 'updated_at',
-    sortOrder: 'desc',
-});
-
-const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
-const savedPageSize = parseInt(localStorage.getItem('yastl_page_size')) || 50;
-
-const pagination = reactive({
-    limit: PAGE_SIZE_OPTIONS.includes(savedPageSize) ? savedPageSize : 50,
-    offset: 0,
-    total: 0,
-    // Files behind `total` once multi-model zips are grouped into one card.
-    totalFiles: 0,
-});
 
 const scanStatus = reactive({
     scanning: false,
@@ -348,13 +186,6 @@ const statsData = ref(null);
 // which match nothing in this library; these come from the real histogram.
 const formatCounts = ref([]);
 const duplicateGroups = ref(0);
-
-/** What an unfiltered view returns, for "All models" and the "of N" beside a
- *  filtered count. Not the raw model count: the grid groups zip archives into
- *  one card, so summing the format histogram reported 2,444 where the grid
- *  showed 1,241 for the same view. Captured from the last unfiltered fetch so
- *  the two numbers are the same number. */
-const libraryTotal = ref(0);
 
 async function loadFormatCounts() {
     try {
@@ -402,6 +233,23 @@ const {
 } = settingsComposable;
 const settingsLastSavedAt = settingsComposable.lastSavedAt;
 
+/* ---- 3D viewer (toolbar state, load strategy, reloads) ---- */
+const viewerController = useViewerController({
+    getModel: () => selectedModel.value,
+    getTheme: () => colorTheme.value,
+    bedConfig,
+    showToast,
+});
+const {
+    viewerLoading, viewerFailed, viewerProgress, viewerDecimated,
+    viewerClipping, viewerClipPos, viewerRenderMode, viewerOrtho,
+    viewerMeasuring, viewerMeasuredMm, bedVisible, bedFits, activePlate,
+    setViewerTheme, disposeViewer, resetCamera,
+    toggleClipping, onClipPosition, setViewPreset, setViewerRenderMode,
+    toggleViewerOrtho, toggleMeasuring, toggleBed,
+    loadViewerForModel, loadFullResolution, selectViewerPlate,
+} = viewerController;
+
 function setColorTheme(theme) {
     _setColorTheme(theme);
     // Update the 3D viewer if it's currently active
@@ -428,6 +276,119 @@ const {
     removeModelFromCollection: _removeModelFromCollection,
     openSmartCollectionModal, saveSmartCollection,
 } = collectionsComposable;
+
+// Registered before useLibraryQuery on purpose: it and the query's
+// relevance-sort watcher both watch searchQuery and run in the order they
+// were created, and this one ran first when both lived here.
+watch(searchQuery, () => syncUrl(false));
+
+/* ---- Library query (models, filters, paging, search) ---- */
+const {
+    models,
+    loading,
+    filters,
+    pagination,
+    libraryTotal,
+    hasMore,
+    loadMoreSentinel,
+    loadMoreFailed,
+    shownCount,
+    hasActiveFilters,
+    breadcrumbTrail,
+    fetchModels,
+    onSearchInput,
+    clearSearch,
+    loadMore,
+    toggleDuplicatesFilter,
+    setFormatFilter,
+    setLibraryFilter,
+    clearFilters,
+    clearAllFilters,
+    setTagMatch,
+    setZipFilter,
+    clearFacet,
+    removeBreadcrumb,
+    setCollectionFilter,
+    toggleFavoritesFilter,
+    setSortBy,
+    toggleSortOrder,
+    toggleTagFilter,
+    filterByTag,
+    toggleCategoryFilter,
+} = useLibraryQuery({
+    searchQuery, searchMode, ai, favoritesFirst,
+    collections, libraries, allCategories,
+    showToast, closeSidebarIfMobile,
+    isDetailOpen: () => showDetail.value,
+    isSettingsOpen: () => showSettings.value,
+    closeDetail: () => closeDetail(),
+});
+
+/* ---- Detail panel (the open model) ---- */
+const {
+    selectedModel,
+    showDetail,
+    newTagInput,
+    tagSuggestions,
+    tagSuggestionsLoading,
+    relatedModels,
+    relatedTags,
+    modelDocs,
+    variantPickerOpen,
+    variantQuery,
+    variantCandidates,
+    variantSearching,
+    editName,
+    editDesc,
+    editSourceUrl,
+    editLicense,
+    isEditingName,
+    isEditingDesc,
+    isEditingSourceUrl,
+    isEditingLicense,
+    detailTab,
+    showFileDetails,
+    fetchTagSuggestions,
+    applyTagSuggestion,
+    viewModel,
+    openRelatedModel,
+    openVariant,
+    searchVariants,
+    linkVariant,
+    unlinkVariant,
+    closeDetail,
+    addTag,
+    clearAutoTags,
+    aiTagging,
+    aiTagModel,
+    removeTag,
+    renameModelFile,
+    regenerateThumbnail,
+    deleteModel,
+    saveName,
+    saveDesc,
+    startEditName,
+    startEditDesc,
+    saveSourceUrl,
+    startEditSourceUrl,
+    saveLicense,
+    startEditLicense,
+    navigateModel,
+    detailNavPosition,
+    printHistory,
+    modelPlates,
+    logPrint,
+    undoPrint,
+    deletePrintEntry,
+} = useModelDetail({
+    models, pagination, updateModelInList, enrichWithSmartCollections,
+    getDisplayModels: () => displayModels.value,
+    fetchTags, refreshFilaments, syncUrl,
+    isSettingsOpen: () => showSettings.value,
+    showToast, showConfirm,
+    activePlate, bedVisible, viewerLoading, viewerFailed,
+    disposeViewer, loadViewerForModel,
+});
 
 // Wrap collection functions that need extra context
 function deleteCollection(id) {
@@ -593,58 +554,6 @@ watch(
     (busy) => { if (busy) fetchJobs(); },
 );
 
-const hasMore = computed(() => {
-    return pagination.offset + pagination.limit < pagination.total;
-});
-
-/* ---- Infinite scroll ----
-   A marker below the grid loads the next page when it comes within 800px
-   of the viewport, so the next batch is usually in before you reach the
-   bottom. An observer only fires on changes, so after each load we check
-   again: a tall screen may still show the marker when a page arrives. */
-const loadMoreSentinel = ref(null);
-const loadMoreFailed = ref(false);
-let loadMoreObserver = null;
-
-function sentinelNearViewport() {
-    const el = loadMoreSentinel.value;
-    if (!el) return false;
-    return el.getBoundingClientRect().top < window.innerHeight + 800;
-}
-function maybeLoadMore() {
-    if (loading.value || !hasMore.value || loadMoreFailed.value) return;
-    if (showDetail.value || showSettings.value) return;
-    if (sentinelNearViewport()) loadMore();
-}
-watch(loadMoreSentinel, (el) => {
-    loadMoreObserver?.disconnect();
-    if (!el || typeof IntersectionObserver === 'undefined') return;
-    loadMoreObserver = new IntersectionObserver(
-        (entries) => { if (entries.some((e) => e.isIntersecting)) maybeLoadMore(); },
-        { rootMargin: '0px 0px 800px 0px' },
-    );
-    loadMoreObserver.observe(el);
-});
-watch(loading, async (busy) => {
-    if (busy) return;
-    await nextTick();
-    maybeLoadMore();
-});
-
-const shownCount = computed(() => {
-    return Math.min(pagination.offset + pagination.limit, pagination.total);
-});
-
-const hasActiveFilters = computed(() => {
-    return !!(filters.format || filters.library_id || filters.tags.length || filters.categories.length || filters.categoryIds.length || filters.favoritesOnly || filters.duplicatesOnly || filters.collection || filters.zipPath);
-});
-
-// Find the library object for the currently selected library_id
-const selectedLibrary = computed(() => {
-    if (!filters.library_id) return null;
-    return libraries.value.find(l => l.id === filters.library_id) || null;
-});
-
 // Enrich models with matching smart collections
 function matchesSmartRules(model, rules) {
     // Models carry category names, not ids, so an id rule can't be checked
@@ -704,179 +613,6 @@ const displayModels = computed(() => {
     if (!smartCols.length) return models.value;
     return models.value.map(enrichWithSmartCollections);
 });
-
-// Build breadcrumb trail from current filters
-const breadcrumbTrail = computed(() => {
-    const trail = [];
-    // Library
-    if (selectedLibrary.value) {
-        trail.push({ type: 'library', label: selectedLibrary.value.name });
-    }
-    // Collection (regular or smart)
-    if (filters.collection) {
-        const col = collections.value.find(c => c.id === filters.collection);
-        trail.push({ type: 'collection', label: col ? col.name : 'Collection' });
-    }
-    // Zip group
-    if (filters.zipPath) {
-        const parts = filters.zipPath.replace(/\\/g, '/').split('/');
-        const filename = parts[parts.length - 1] || '';
-        const zipLabel = filename.replace(/\.zip$/i, '') || 'Zip';
-        trail.push({ type: 'zip', label: zipLabel });
-    }
-    // Favorites / Duplicates
-    if (filters.favoritesOnly) {
-        trail.push({ type: 'favorites', label: 'Favorites' });
-    }
-    if (filters.duplicatesOnly) {
-        trail.push({ type: 'duplicates', label: 'Duplicates' });
-    }
-    // Format
-    if (filters.format) {
-        trail.push({ type: 'format', label: filters.format.toUpperCase() });
-    }
-    // Categories chosen by id, resolved to their names for display.
-    for (const id of filters.categoryIds) {
-        const node = findCategoryById(allCategories.value, id);
-        trail.push({ type: 'categoryId', id, label: node ? node.name : 'Category' });
-    }
-    // Categories (plural array)
-    for (const cat of filters.categories) {
-        trail.push({ type: 'category', label: cat, value: cat });
-    }
-    // Tags (plural array)
-    for (const tag of filters.tags) {
-        trail.push({ type: 'tag', label: tag, value: tag });
-    }
-    return trail;
-});
-
-/* ==============================================================
-   Core data fetching
-   ============================================================== */
-
-let fetchGeneration = 0;
-
-async function fetchModels(append = false) {
-    const myGen = ++fetchGeneration;
-    // A fresh (non-append) fetch always starts from the top. Without this,
-    // a refresh after infinite scroll (bulk actions, scan complete, search
-    // mode toggle) reloaded just the single page at the scrolled offset.
-    if (!append) {
-        pagination.offset = 0;
-        loadMoreFailed.value = false;
-    }
-    loading.value = true;
-    try {
-        const params = new URLSearchParams({
-            limit: String(pagination.limit),
-            offset: String(pagination.offset),
-        });
-        if (filters.format) params.append('format', filters.format);
-        if (filters.library_id) params.append('library_id', String(filters.library_id));
-        if (filters.tags.length > 0) {
-            params.append('tags', filters.tags.join(','));
-            if (filters.tagMatch === 'or') params.append('tag_match', 'or');
-        }
-        if (filters.categoryIds.length > 0) {
-            params.append('category_ids', filters.categoryIds.join(','));
-        } else if (filters.categories.length > 0) {
-            params.append('categories', filters.categories.join(','));
-        }
-        if (filters.favoritesOnly) params.append('favorites_only', 'true');
-        if (filters.duplicatesOnly) params.append('duplicates_only', 'true');
-        // The server evaluates smart collections from their stored rules
-        // (all of them, size and date included) and manual ones by membership.
-        if (filters.collection) {
-            const col = collections.value.find(c => c.id === filters.collection);
-            params.append('collection', filters.collection);
-            // "Failed to Process" collection contains error-status models
-            if (col && col.name === 'Failed to Process') {
-                params.append('status', 'error');
-            }
-        }
-        // Zip grouping / filtering
-        if (filters.zipPath) {
-            params.append('zip_path', filters.zipPath);
-        } else {
-            params.append('group_zips', 'true');
-        }
-        // A search query routes through /api/search with the SAME filter
-        // set — searching no longer drops filters, and filters no longer
-        // drop the search.
-        const q = searchQuery.value.trim();
-        let data;
-        if (q) {
-            // "Relevance" is the server's BM25 default for a search; any
-            // other choice overrides it.
-            if (filters.sortBy !== 'relevance') {
-                params.append('sort_by', filters.sortBy);
-                params.append('sort_order', filters.sortOrder);
-            }
-            params.append('q', q);
-            if (searchMode.value === 'semantic' && ai.enabled) {
-                params.append('mode', 'hybrid');
-            }
-            data = await apiSearchModels(params);
-        } else {
-            params.append('sort_by', filters.sortBy === 'relevance' ? 'updated_at' : filters.sortBy);
-            params.append('sort_order', filters.sortOrder);
-            if (favoritesFirst.value) params.append('favorites_first', 'true');
-            data = await apiGetModels(params);
-        }
-
-        if (myGen !== fetchGeneration) return; // stale response, discard
-        if (append) {
-            models.value = [...models.value, ...(data.models || [])];
-        } else {
-            models.value = data.models || [];
-        }
-        pagination.total = data.total || 0;
-        pagination.totalFiles = data.total_files ?? pagination.total;
-        // An unfiltered result IS the library total, counted the same way the
-        // grid counts — grouped zips included.
-        if (!hasActiveFilters.value && !searchQuery.value.trim()) {
-            libraryTotal.value = pagination.total;
-        }
-    } catch (err) {
-        if (myGen !== fetchGeneration) return;
-        if (append) {
-            // Undo the page step so a retry asks for the same page, and stop
-            // infinite scroll from re-firing into the same failure.
-            pagination.offset = Math.max(0, pagination.offset - pagination.limit);
-            loadMoreFailed.value = true;
-        }
-        showToast('Failed to load models', 'error');
-        console.error('fetchModels error:', err);
-    } finally {
-        if (myGen === fetchGeneration) loading.value = false;
-    }
-}
-
-// Kept as an alias: search and listing share one unified fetch now.
-async function searchModels(append = false) {
-    return fetchModels(append);
-}
-
-const debouncedSearch = debounce(() => {
-    pagination.offset = 0;
-    if (searchQuery.value.trim()) {
-        searchModels();
-    } else {
-        fetchModels();
-    }
-}, 300);
-
-function onSearchInput(e) {
-    searchQuery.value = e.target.value;
-    debouncedSearch();
-}
-
-function clearSearch() {
-    searchQuery.value = '';
-    pagination.offset = 0;
-    fetchModels();
-}
 
 async function fetchTags() {
     try {
@@ -1146,41 +882,6 @@ async function restartApp() {
 }
 
 /* ==============================================================
-   Tag Suggestions
-   ============================================================== */
-
-async function fetchTagSuggestions() {
-    if (!selectedModel.value) return;
-    tagSuggestionsLoading.value = true;
-    tagSuggestions.value = [];
-    try {
-        const data = await apiSuggestTags(selectedModel.value.id);
-        tagSuggestions.value = data.suggestions || [];
-    } catch (e) {
-        console.error('fetchTagSuggestions error:', e);
-    } finally {
-        tagSuggestionsLoading.value = false;
-    }
-}
-
-async function applyTagSuggestion(tag) {
-    newTagInput.value = tag;
-    await addTag();
-    tagSuggestions.value = tagSuggestions.value.filter(t => t !== tag);
-}
-
-/* ==============================================================
-   Duplicate filter toggle
-   ============================================================== */
-
-function toggleDuplicatesFilter() {
-    closeSidebarIfMobile();
-    filters.duplicatesOnly = !filters.duplicatesOnly;
-    pagination.offset = 0;
-    fetchModels();
-}
-
-/* ==============================================================
    Actions
    ============================================================== */
 
@@ -1235,460 +936,6 @@ async function cancelScan() {
     }
 }
 
-// Monotonic token: rapid open/close/open leaves async work from the
-// previous model in flight — stale callbacks must not touch the panel.
-let viewSeq = 0;
-
-async function viewModel(model) {
-    const seq = ++viewSeq;
-    // Show detail panel immediately with grid data for instant feedback
-    selectedModel.value = { ...model };
-    editName.value = model.name || '';
-    editDesc.value = model.description || '';
-    editSourceUrl.value = model.source_url || '';
-    editLicense.value = model.license || '';
-    isEditingName.value = false;
-    isEditingDesc.value = false;
-    isEditingSourceUrl.value = false;
-    isEditingLicense.value = false;
-    tagSuggestions.value = [];
-    relatedModels.value = [];
-    relatedTags.value = [];
-    modelDocs.value = null;
-    variantPickerOpen.value = false;
-    variantQuery.value = '';
-    variantCandidates.value = [];
-    printHistory.value = [];
-    modelPlates.value = [];
-    activePlate.value = null;
-    detailTab.value = 'overview';
-    showFileDetails.value = false;
-    showDetail.value = true;
-    document.body.classList.add('modal-open');
-    syncUrl(true);
-    loadPrintHistory(model.id);
-    loadModelPlates(model);
-
-    // Fetch full model data — await if we're missing file_format (e.g. related model click),
-    // otherwise fire-and-forget to enrich tags/categories in background
-    const needsAwait = !model.file_format;
-    const modelPromise = apiGetModel(model.id).then(data => {
-        if (seq !== viewSeq) return;
-        selectedModel.value = enrichWithSmartCollections(data);
-        editName.value = data.name || '';
-        editDesc.value = data.description || '';
-        editSourceUrl.value = data.source_url || '';
-    }).catch((err) => {
-        if (seq !== viewSeq) return;
-        // A stale link or a model deleted elsewhere: say so instead of
-        // showing an empty panel with a blank viewer.
-        if (String(err && err.message).includes('404')) {
-            closeDetail();
-            showToast('Model not found. It may have been deleted or moved.', 'error');
-        }
-    });
-
-    if (needsAwait) await modelPromise;
-    if (seq !== viewSeq) return;
-
-    // Fetch related models in background
-    apiGetRelatedModels(selectedModel.value.id).then(data => {
-        if (seq !== viewSeq) return;
-        relatedModels.value = data.related || [];
-    }).catch(() => {});
-
-    // Fetch co-occurring tag suggestions in background
-    fetchRelatedTags(selectedModel.value.id, seq);
-
-    // Fetch adjacent docs (README/license/photos) in background
-    apiGetModelDocs(selectedModel.value.id).then(data => {
-        if (seq !== viewSeq) return;
-        modelDocs.value = data;
-    }).catch(() => { if (seq === viewSeq) modelDocs.value = null; });
-
-    await nextTick();
-    if (seq !== viewSeq) return;
-
-    // Skip 3D loading for error models — they may be oversized or corrupted
-    // and would lock up the browser or OOM the worker during GLB conversion.
-    const isErrorModel = selectedModel.value.status === 'error';
-    if (isErrorModel) {
-        viewerLoading.value = false;
-        bedVisible.value = false;
-        // The composable resets its own render mode on dispose, so reset the
-        // toolbar's copy too — otherwise the select keeps showing the previous
-        // model's mode for as long as the error model is open.
-        viewerRenderMode.value = 'shaded';
-        return;
-    }
-
-    viewerLoading.value = true;
-    viewerFailed.value = false;
-    viewerProgress.value = 0;
-    viewerDecimated.value = false;
-    viewerClipping.value = false;
-    viewerOrtho.value = false;
-    viewerRenderMode.value = 'shaded';
-    viewerMeasuring.value = false;
-    viewerMeasuredMm.value = null;
-    await ensureViewer();
-    if (seq !== viewSeq) return;
-    initViewer('viewer-container', colorTheme.value);
-
-    const cur = selectedModel.value;
-    const fmt = (cur.file_format || '').toLowerCase();
-    const faceCount = cur.face_count || 0;
-    const fileSize = cur.file_size || 0;
-    const fileUrl = `/api/models/${cur.id}/file`;
-    const glbUrl = `/api/models/${cur.id}/file/glb`;
-    const onProgress = (f) => { if (seq === viewSeq) viewerProgress.value = f; };
-
-    // Load strategy — prefer full resolution, decimate only when necessary:
-    //  - STL/PLY parse off the main thread in a Web Worker, so they load at
-    //    full res without freezing unless the raw file is too big to transfer.
-    //  - OBJ (text) parses quickly on the main thread; same size guard.
-    //  - FBX/DAE must load natively: trimesh has no FBX loader at all, and its
-    //    Collada loader needs pycollada, so server-side GLB conversion fails
-    //    for both. Main-thread parse, so they take the same size guard as OBJ.
-    //  - GLB/glTF parse on the main thread, so decimate only very high-poly ones.
-    //  - Everything else (3MF/STEP/…) must be server-converted to GLB, which
-    //    decimates server-side only when the mesh exceeds the target.
-    const HUGE_FILE = 120 * 1024 * 1024;
-    let useDecimated;
-    if (['stl', 'ply', 'obj', 'fbx', 'dae'].includes(fmt)) {
-        useDecimated = fileSize > HUGE_FILE;
-    } else if (['glb', 'gltf'].includes(fmt)) {
-        useDecimated = faceCount > 800000;
-    } else {
-        useDecimated = true;
-    }
-
-    let loaded = false;
-    if (useDecimated) {
-        try {
-            await loadModel(glbUrl, 'glb', { onProgress });
-            loaded = true;
-            // Only a genuinely reduced mesh counts as "decimated" for the UI.
-            viewerDecimated.value = faceCount > DECIMATE_FACES;
-        } catch (err) {
-            console.warn('GLB preview failed, trying native:', err);
-            if (fmt) {
-                try { await loadModel(fileUrl, fmt, { onProgress }); loaded = true; }
-                catch (e) { console.error('Native load also failed:', e); }
-            }
-        }
-    } else {
-        try {
-            await loadModel(fileUrl, fmt, { onProgress });
-            loaded = true;
-        } catch (err) {
-            console.warn('Native loader failed for', fmt, '-- trying GLB fallback:', err);
-            try { await loadModel(glbUrl, 'glb', { onProgress }); loaded = true; viewerDecimated.value = faceCount > DECIMATE_FACES; }
-            catch (e) { console.error('GLB fallback also failed:', e); }
-        }
-    }
-    if (seq !== viewSeq) return;
-    viewerLoading.value = false;
-    viewerProgress.value = null;
-    viewerFailed.value = !loaded;
-
-    // Auto-show bed overlay if enabled
-    if (loaded && bedConfig.enabled) {
-        const result = setBedOverlay({
-            width: bedConfig.width,
-            depth: bedConfig.depth,
-            height: bedConfig.height,
-            shape: bedConfig.shape,
-        });
-        bedFits.value = result?.fits ?? true;
-        bedVisible.value = true;
-    } else {
-        bedVisible.value = false;
-    }
-}
-
-// Reload the current model at full resolution (native file, parsed off
-// the main thread with flat shading). Offered for decimated previews.
-// Loading a different mesh into the open viewer (full resolution, another
-// plate) clears the model-bound overlays in the composable: the bed box,
-// the section plane and any measurement. Put back the ones the toolbar
-// still shows as on, sized to the new mesh.
-function resyncViewerTools() {
-    if (bedVisible.value) {
-        const result = setBedOverlay({
-            width: bedConfig.width,
-            depth: bedConfig.depth,
-            height: bedConfig.height,
-            shape: bedConfig.shape,
-        });
-        bedFits.value = result?.fits ?? true;
-    }
-    if (viewerClipping.value) {
-        viewer?.setClipping(true);
-        viewer?.setClipPosition(viewerClipPos.value);
-    }
-}
-
-async function loadFullResolution() {
-    const model = selectedModel.value;
-    if (!model) return;
-    const fmt = (model.file_format || '').toLowerCase();
-    const nativeFormats = ['stl', 'obj', 'gltf', 'glb', 'ply', '3mf'];
-    if (!nativeFormats.includes(fmt)) return;
-    viewerLoading.value = true;
-    viewerProgress.value = 0;
-    try {
-        await loadModel(`/api/models/${model.id}/file`, fmt, {
-            flat: true,
-            onProgress: (f) => { viewerProgress.value = f; },
-        });
-        viewerDecimated.value = false;
-        resyncViewerTools();
-    } catch (err) {
-        console.error('Full-resolution load failed:', err);
-        showToast('Could not load full resolution', 'error');
-    } finally {
-        viewerLoading.value = false;
-        viewerProgress.value = null;
-    }
-}
-
-async function openRelatedModel(modelId) {
-    // Close current and open the related model
-    bedVisible.value = false;
-    disposeViewer();
-    viewerLoading.value = false;
-    const fakeModel = { id: modelId };
-    await viewModel(fakeModel);
-}
-
-// Variant pairing — open, search candidates, link, unlink.
-function openVariant(modelId) {
-    openRelatedModel(modelId);
-}
-
-const debouncedVariantSearch = debounce(async (query) => {
-    if (!selectedModel.value) return;
-    const targetId = selectedModel.value.id;
-    try {
-        const data = await apiGetVariantCandidates(targetId, query);
-        if (selectedModel.value && selectedModel.value.id === targetId) {
-            variantCandidates.value = data.candidates || [];
-        }
-    } catch {
-        variantCandidates.value = [];
-    } finally {
-        variantSearching.value = false;
-    }
-}, 300);
-
-function searchVariants(query) {
-    variantSearching.value = true;
-    if (!query.trim()) {
-        variantCandidates.value = [];
-        variantSearching.value = false;
-        return;
-    }
-    debouncedVariantSearch(query);
-}
-
-async function linkVariant(variantId) {
-    if (!selectedModel.value) return;
-    try {
-        const updated = await apiLinkVariant(selectedModel.value.id, variantId);
-        selectedModel.value = enrichWithSmartCollections(updated);
-        variantQuery.value = '';
-        variantCandidates.value = [];
-        variantPickerOpen.value = false;
-        showToast('Variant linked', 'success');
-    } catch (e) {
-        showToast(e.message || 'Failed to link variant', 'error');
-    }
-}
-
-async function unlinkVariant(variantId) {
-    if (!selectedModel.value) return;
-    try {
-        const updated = await apiUnlinkVariant(selectedModel.value.id, variantId);
-        selectedModel.value = enrichWithSmartCollections(updated);
-        showToast('Variant unlinked', 'success');
-    } catch (e) {
-        showToast(e.message || 'Failed to unlink variant', 'error');
-    }
-}
-
-function closeDetail() {
-    viewSeq++;
-    viewerFailed.value = false;
-    showDetail.value = false;
-    syncUrl(false);
-    bedVisible.value = false;
-    disposeViewer();
-    selectedModel.value = null;
-    isEditingName.value = false;
-    isEditingDesc.value = false;
-    isEditingSourceUrl.value = false;
-    viewerLoading.value = false;
-    if (!showSettings.value) {
-        document.body.classList.remove('modal-open');
-    }
-}
-
-async function addTag() {
-    const tag = newTagInput.value.trim();
-    if (!tag || !selectedModel.value) return;
-    try {
-        const updated = await apiAddTagsToModel(selectedModel.value.id, [tag]);
-        selectedModel.value = updated;
-        updateModelInList(updated);
-        newTagInput.value = '';
-        fetchTags();
-        fetchRelatedTags(updated.id);
-        showToast(`Tag "${tag}" added`);
-    } catch (err) {
-        showToast(err.message || 'Failed to add tag', 'error');
-    }
-}
-
-async function clearAutoTags() {
-    if (!selectedModel.value) return;
-    try {
-        const data = await apiClearAutoTags(selectedModel.value.id);
-        selectedModel.value = data.model;
-        updateModelInList(data.model);
-        fetchTags();
-        showToast(`Removed ${data.removed} auto tag${data.removed === 1 ? '' : 's'}`, 'success');
-    } catch {
-        showToast('Failed to clear auto tags', 'error');
-    }
-}
-
-const aiTagging = ref(false);
-async function aiTagModel() {
-    if (!selectedModel.value) return;
-    aiTagging.value = true;
-    try {
-        const data = await apiAiTagModel(selectedModel.value.id);
-        selectedModel.value = data.model;
-        updateModelInList(data.model);
-        fetchTags();
-        const n = data.result?.tags_added || 0;
-        showToast(n ? `AI added ${n} tag${n === 1 ? '' : 's'}` : 'AI found no new tags',
-                  n ? 'success' : 'info');
-    } catch (err) {
-        showToast(err.message || 'AI tagging failed', 'error');
-    } finally {
-        aiTagging.value = false;
-    }
-}
-
-async function removeTag(tagName) {
-    if (!selectedModel.value) return;
-    try {
-        await apiRemoveTagFromModel(selectedModel.value.id, tagName);
-        selectedModel.value.tags = (selectedModel.value.tags || []).filter(
-            (t) => t !== tagName
-        );
-        updateModelInList(selectedModel.value);
-        fetchTags();
-        fetchRelatedTags(selectedModel.value.id);
-    } catch (err) {
-        showToast('Failed to remove tag', 'error');
-    }
-}
-
-async function updateModel(modelId, data) {
-    if (!modelId) return;
-    try {
-        const updated = await apiUpdateModel(modelId, data);
-        selectedModel.value = updated;
-        editName.value = updated.name || '';
-        editDesc.value = updated.description || '';
-        editSourceUrl.value = updated.source_url || '';
-        editLicense.value = updated.license || '';
-        updateModelInList(updated);
-        showToast('Model updated');
-    } catch (err) {
-        showToast(err.message || 'Failed to update model', 'error');
-    }
-    isEditingName.value = false;
-    isEditingDesc.value = false;
-    isEditingSourceUrl.value = false;
-    isEditingLicense.value = false;
-}
-
-async function renameModelFile() {
-    if (!selectedModel.value) return;
-    const model = selectedModel.value;
-    const oldName = model.file_path?.split('/').pop() || '';
-    const ext = oldName.includes('.') ? oldName.slice(oldName.lastIndexOf('.')) : '';
-    const newName = model.name.replace(/[^\w\s.-]/g, '').replace(/\s+/g, '_') + ext;
-    if (!await showConfirm({
-        title: 'Rename File',
-        message: `"${oldName}" \u2192 "${newName}"`,
-        action: 'Rename',
-    })) return;
-    try {
-        const updated = await apiRenameModelFile(model.id);
-        selectedModel.value = updated;
-        updateModelInList(updated);
-        showToast('File renamed');
-    } catch (e) {
-        showToast(e.message || 'Failed to rename file', 'error');
-    }
-}
-
-async function regenerateThumbnail() {
-    if (!selectedModel.value) return;
-    const model = selectedModel.value;
-    try {
-        showToast('Regenerating thumbnail...', 'info');
-        await apiRegenerateThumbnail(model.id);
-        // Refresh model data to get new thumbnail info
-        const updated = await apiGetModel(model.id);
-        selectedModel.value = updated;
-        updateModelInList(updated);
-        showToast('Thumbnail regenerated');
-    } catch (e) {
-        showToast(e.message || 'Failed to regenerate thumbnail', 'error');
-    }
-}
-
-async function deleteModel(model) {
-    const isZip = !!model.zip_path;
-    const fileName = model.file_path ? model.file_path.split(/[/\\]/).pop() : model.name;
-
-    // First confirmation
-    if (!await showConfirm({
-        title: 'Delete Model',
-        message: isZip
-            ? `Delete "${model.name}"? This will remove it from the library. (Source file is inside a zip archive and will not be modified.)`
-            : `Delete "${model.name}"? This will permanently delete the file from disk.`,
-        action: 'Delete',
-        danger: true,
-    })) return;
-
-    // Second confirmation — strong warning for permanent disk deletion
-    if (!isZip) {
-        if (!await showConfirm({
-            title: 'Permanently Delete File?',
-            message: `This cannot be undone. "${fileName}" will be permanently deleted from disk.`,
-            action: 'Delete Forever',
-            danger: true,
-        })) return;
-    }
-
-    try {
-        const result = await apiDeleteModel(model.id);
-        models.value = models.value.filter((m) => m.id !== model.id);
-        pagination.total = Math.max(0, pagination.total - 1);
-        if (showDetail.value) closeDetail();
-        showToast(result.file_deleted ? 'Model and file deleted from disk' : 'Model removed from library');
-    } catch (err) {
-        showToast(err.message || 'Failed to delete model', 'error');
-    }
-}
-
 /* ---- Helpers ---- */
 
 function updateModelInList(updated) {
@@ -1704,157 +951,8 @@ function closeSidebarIfMobile() {
     }
 }
 
-function setFormatFilter(fmt) {
-    filters.format = filters.format === fmt ? '' : fmt;
-    pagination.offset = 0;
-    refreshCurrentView();
-    closeSidebarIfMobile();
-}
-
-function setLibraryFilter(libId) {
-    closeSidebarIfMobile();
-    filters.library_id = filters.library_id === libId ? null : libId;
-    pagination.offset = 0;
-    refreshCurrentView();
-}
-
-function clearFilters() {
-    filters.format = '';
-    filters.library_id = null;
-    filters.categoryIds = [];
-    filters.tags = [];
-    filters.tagMatch = 'and';
-    filters.categories = [];
-    filters.favoritesOnly = false;
-    filters.duplicatesOnly = false;
-    filters.collection = null;
-    filters.zipPath = null;
-    filters.sortBy = 'updated_at';
-    filters.sortOrder = 'desc';
-    pagination.offset = 0;
-    refreshCurrentView();
-}
-
-function clearAllFilters() {
-    searchQuery.value = '';
-    clearFilters();
-}
-
-function setTagMatch(mode) {
-    if (filters.tagMatch === mode) return;
-    filters.tagMatch = mode;
-    pagination.offset = 0;
-    refreshCurrentView();
-}
-
-function setZipFilter(zipPathValue) {
-    if (!zipPathValue) return;
-    filters.zipPath = zipPathValue;
-    // Clear all other filters so drill-in shows full zip contents
-    filters.format = '';
-    filters.tags = [];
-    filters.categories = [];
-    filters.categoryIds = [];
-    filters.library_id = null;
-    filters.collection = null;
-    filters.favoritesOnly = false;
-    filters.duplicatesOnly = false;
-    searchQuery.value = '';
-    pagination.offset = 0;
-    fetchModels();
-}
-
-function clearZipFilter() {
-    filters.zipPath = null;
-    pagination.offset = 0;
-    refreshCurrentView();
-}
-
-/** Clear every value of one facet, from the picker's Clear button. */
-function clearFacet(key) {
-    if (key === 'format') filters.format = '';
-    else if (key === 'tags') filters.tags = [];
-    else if (key === 'categories') { filters.categories = []; filters.categoryIds = []; }
-    else if (key === 'library') filters.library_id = null;
-    pagination.offset = 0;
-    refreshCurrentView();
-}
-
-function removeBreadcrumb(crumb) {
-    if (crumb.type === 'categoryId') {
-        filters.categoryIds = filters.categoryIds.filter((id) => id !== crumb.id);
-        pagination.offset = 0;
-        refreshCurrentView();
-        return;
-    }
-    if (crumb.type === 'format') {
-        filters.format = '';
-    } else if (crumb.type === 'tag') {
-        const idx = filters.tags.indexOf(crumb.value);
-        if (idx >= 0) filters.tags.splice(idx, 1);
-    } else if (crumb.type === 'category') {
-        const idx = filters.categories.indexOf(crumb.value);
-        if (idx >= 0) filters.categories.splice(idx, 1);
-    } else if (crumb.type === 'library') {
-        filters.library_id = null;
-    } else if (crumb.type === 'collection') {
-        filters.collection = null;
-    } else if (crumb.type === 'zip') {
-        filters.zipPath = null;
-    } else if (crumb.type === 'favorites') {
-        filters.favoritesOnly = false;
-    } else if (crumb.type === 'duplicates') {
-        filters.duplicatesOnly = false;
-    }
-    pagination.offset = 0;
-    refreshCurrentView();
-}
-
-function refreshCurrentView() {
-    if (searchQuery.value.trim()) {
-        searchModels();
-    } else {
-        fetchModels();
-    }
-}
-
-function loadMore() {
-    if (loading.value || !hasMore.value) return;
-    loadMoreFailed.value = false;
-    pagination.offset += pagination.limit;
-    if (searchQuery.value.trim()) {
-        searchModels(true);
-    } else {
-        fetchModels(true);
-    }
-}
-
 function toggleCategory(catId) {
     expandedCategories[catId] = !expandedCategories[catId];
-}
-
-// ---- Print bed overlay state ----
-const bedVisible = ref(false);
-const bedFits = ref(true);
-
-function toggleBed() {
-    if (bedVisible.value) {
-        clearBedOverlay();
-        bedVisible.value = false;
-    } else {
-        if (!bedConfig.enabled) {
-            showToast('Enable print bed in Settings first', 'error');
-            return;
-        }
-        const result = setBedOverlay({
-            width: bedConfig.width,
-            depth: bedConfig.depth,
-            height: bedConfig.height,
-            shape: bedConfig.shape,
-        });
-        bedFits.value = result?.fits ?? true;
-        bedVisible.value = true;
-    }
 }
 
 function updateBedConfig(key, value) {
@@ -1869,67 +967,6 @@ function handleResetView() {
     resetCamera();
 }
 
-function saveName() {
-    if (!selectedModel.value) return;
-    const val = editName.value.trim();
-    if (val && val !== selectedModel.value.name) {
-        updateModel(selectedModel.value.id, { name: val });
-    } else {
-        isEditingName.value = false;
-    }
-}
-
-function saveDesc() {
-    if (!selectedModel.value) return;
-    const val = editDesc.value;
-    if (val !== selectedModel.value.description) {
-        updateModel(selectedModel.value.id, { description: val });
-    } else {
-        isEditingDesc.value = false;
-    }
-}
-
-function startEditName() {
-    editName.value = selectedModel.value?.name || '';
-    isEditingName.value = true;
-}
-
-function startEditDesc() {
-    editDesc.value = selectedModel.value?.description || '';
-    isEditingDesc.value = true;
-}
-
-function saveSourceUrl() {
-    if (!selectedModel.value) return;
-    const val = editSourceUrl.value.trim();
-    // Allow clearing (empty string → null) or setting a URL
-    if (val !== (selectedModel.value.source_url || '')) {
-        updateModel(selectedModel.value.id, { source_url: val || null });
-    } else {
-        isEditingSourceUrl.value = false;
-    }
-}
-
-function startEditSourceUrl() {
-    editSourceUrl.value = selectedModel.value?.source_url || '';
-    isEditingSourceUrl.value = true;
-}
-
-function saveLicense() {
-    if (!selectedModel.value) return;
-    const val = editLicense.value.trim();
-    if (val !== (selectedModel.value.license || '')) {
-        updateModel(selectedModel.value.id, { license: val || null });
-    } else {
-        isEditingLicense.value = false;
-    }
-}
-
-function startEditLicense() {
-    editLicense.value = selectedModel.value?.license || '';
-    isEditingLicense.value = true;
-}
-
 // ---- Favorites count ----
 async function fetchFavoritesCount() {
     try {
@@ -1938,20 +975,6 @@ async function fetchFavoritesCount() {
     } catch (e) {
         console.error('Failed to fetch favorites count', e);
     }
-}
-
-function setCollectionFilter(collectionId) {
-    closeSidebarIfMobile();
-    if (filters.collection === collectionId) {
-        filters.collection = null;
-    } else {
-        if (!collections.value.some(c => c.id === collectionId)) return;
-        // Smart collections are evaluated on the server from their rules;
-        // their rules are no longer copied into the filter chips.
-        filters.collection = collectionId;
-    }
-    pagination.offset = 0;
-    fetchModels();
 }
 
 // ---- Saved Searches ----
@@ -2051,13 +1074,6 @@ async function toggleFavorite(model, e) {
     }
 }
 
-function toggleFavoritesFilter() {
-    closeSidebarIfMobile();
-    filters.favoritesOnly = !filters.favoritesOnly;
-    pagination.offset = 0;
-    fetchModels();
-}
-
 async function handleToggleFavoritesFirst() {
     await toggleFavoritesFirst();
     pagination.offset = 0;
@@ -2077,30 +1093,6 @@ function handleCollectionSelect(collectionId) {
     }
 }
 
-// ---- Sort / Filter helpers ----
-function setSortBy(value) {
-    filters.sortBy = value;
-    pagination.offset = 0;
-    fetchModels();
-}
-
-function toggleSortOrder() {
-    filters.sortOrder = filters.sortOrder === 'asc' ? 'desc' : 'asc';
-    pagination.offset = 0;
-    fetchModels();
-}
-
-function toggleTagFilter(tagName) {
-    const idx = filters.tags.indexOf(tagName);
-    if (idx >= 0) {
-        filters.tags.splice(idx, 1);
-    } else {
-        filters.tags.push(tagName);
-    }
-    pagination.offset = 0;
-    fetchModels();
-}
-
 async function cleanupTags() {
     if (!await showConfirm({
         title: 'Clean Up Tags',
@@ -2113,80 +1105,6 @@ async function cleanupTags() {
         await fetchTags();
     } catch {
         showToast('Tag cleanup failed', 'error');
-    }
-}
-
-// Click a tag chip anywhere → add it to the active tag filter (and, from
-// the detail panel, drop back to the grid to show the results).
-function filterByTag(tagName) {
-    if (!filters.tags.includes(tagName)) {
-        filters.tags.push(tagName);
-        pagination.offset = 0;
-        fetchModels();
-    }
-    if (showDetail.value) closeDetail();
-}
-
-// Collect a category node's name plus all descendant names (rollup).
-/** Depth-first lookup of a category node by id, at any depth. */
-function findCategoryById(nodes, id) {
-    for (const n of nodes || []) {
-        if (n.id === id) return n;
-        const hit = findCategoryById(n.children, id);
-        if (hit) return hit;
-    }
-    return null;
-}
-
-function collectCategoryNames(node) {
-    const names = [node.name];
-    for (const child of node.children || []) {
-        names.push(...collectCategoryNames(child));
-    }
-    return names;
-}
-
-function toggleCategoryFilter(cat) {
-    // Accept a category node (from the picker), or a bare name from a saved
-    // search or a deep link.
-    const node = typeof cat === 'string' ? { name: cat, children: [] } : cat;
-
-    if (node.id != null) {
-        // Id path. The server expands the subtree itself with a recursive
-        // query, so the client neither walks the tree nor cares how deep it
-        // goes — which is also what makes categories past level three
-        // reachable at all.
-        const on = filters.categoryIds.includes(node.id);
-        filters.categoryIds = on
-            ? filters.categoryIds.filter((id) => id !== node.id)
-            : [...filters.categoryIds, node.id];
-        filters.categories = [];
-    } else {
-        const names = collectCategoryNames(node);
-        const active = filters.categories.includes(node.name);
-        filters.categories = active
-            ? filters.categories.filter((n) => !names.includes(n))
-            : [...new Set([...filters.categories, ...names])];
-    }
-    pagination.offset = 0;
-    refreshCurrentView();
-}
-
-function removeTagFilter(tagName) {
-    const idx = filters.tags.indexOf(tagName);
-    if (idx >= 0) {
-        filters.tags.splice(idx, 1);
-        pagination.offset = 0;
-        fetchModels();
-    }
-}
-
-function removeCategoryFilter(catName) {
-    const idx = filters.categories.indexOf(catName);
-    if (idx >= 0) {
-        filters.categories.splice(idx, 1);
-        pagination.offset = 0;
-        fetchModels();
     }
 }
 
@@ -2251,22 +1169,6 @@ function onKeydown(e) {
         }
     }
 }
-
-// Open the next/prev model in the current result list from the detail panel.
-function navigateModel(dir) {
-    const list = displayModels.value;
-    if (!selectedModel.value || !list.length) return;
-    const idx = list.findIndex((m) => m.id === selectedModel.value.id);
-    if (idx === -1) return;
-    const target = list[idx + dir];
-    if (target) viewModel(target);
-}
-
-const detailNavPosition = computed(() => {
-    const list = displayModels.value;
-    if (!selectedModel.value || !list.length) return { index: -1, total: 0 };
-    return { index: list.findIndex((m) => m.id === selectedModel.value.id), total: list.length };
-});
 
 /* ---- Lifecycle ---- */
 // ---- URL state sync -------------------------------------------------
@@ -2348,17 +1250,6 @@ async function onPopState() {
 // One history entry per user action that changes the view; syncUrl
 // no-ops when the URL already matches, so restores don't re-push.
 watch(filters, () => syncUrl(true), { deep: true });
-watch(searchQuery, () => syncUrl(false));
-// A search ranks by relevance unless the user picked another sort; leaving
-// the search puts the library's default back.
-watch(() => !!searchQuery.value.trim(), (searching) => {
-    if (searching && filters.sortBy === 'updated_at' && filters.sortOrder === 'desc') {
-        filters.sortBy = 'relevance';
-    } else if (!searching && filters.sortBy === 'relevance') {
-        filters.sortBy = 'updated_at';
-        filters.sortOrder = 'desc';
-    }
-}, { immediate: true });
 
 onMounted(() => {
     const initialParams = applyUrlState();
@@ -2433,99 +1324,7 @@ function removeSmartRuleCategory(cat) {
     const idx = list.indexOf(cat);
     if (idx >= 0) list.splice(idx, 1);
 }
-async function applyPrintResult(data) {
-    if (!selectedModel.value) return;
-    selectedModel.value.print_count = data.print_count;
-    selectedModel.value.last_printed_at = data.last_printed_at;
-    const gridModel = models.value.find((m) => m.id === selectedModel.value.id);
-    if (gridModel) {
-        gridModel.print_count = data.print_count;
-        gridModel.last_printed_at = data.last_printed_at;
-    }
-}
-
-const printHistory = ref([]);
 const printInventory = ref([]);
-const modelPlates = ref([]);
-
-async function loadModelPlates(model) {
-    modelPlates.value = [];
-    const is3mf = (model.file_format || '').toLowerCase() === '3mf';
-    if ((model.plate_count || 0) > 1 || is3mf) {
-        const data = await apiGetModelPlates(model.id);
-        modelPlates.value = data.plates || [];
-    }
-}
-
-// Per-plate viewer: null = the whole project, else a plate index.
-const activePlate = ref(null);
-async function selectViewerPlate(index) {
-    if (!selectedModel.value || activePlate.value === index) return;
-    activePlate.value = index;
-    viewerLoading.value = true;
-    viewerProgress.value = 0;
-    const id = selectedModel.value.id;
-    const url = index === null
-        ? `/api/models/${id}/file/glb`
-        : `/api/models/${id}/plates/${index}/glb`;
-    try {
-        await loadModel(url, 'glb', { onProgress: (f) => { viewerProgress.value = f; } });
-        viewerDecimated.value = true;
-        resyncViewerTools();
-    } catch (err) {
-        showToast('Failed to load plate', 'error');
-        console.error('plate load error', err);
-    } finally {
-        viewerLoading.value = false;
-        viewerProgress.value = null;
-    }
-}
-
-async function loadPrintHistory(modelId) {
-    if (!modelId) { printHistory.value = []; return; }
-    const { ok, data } = await apiListPrints(modelId);
-    printHistory.value = ok ? (data.prints || []) : [];
-}
-
-async function logPrint(details = null) {
-    if (!selectedModel.value) return;
-    try {
-        applyPrintResult(await apiLogPrint(selectedModel.value.id, details));
-        await loadPrintHistory(selectedModel.value.id);
-        if (details && details.filament_id) await refreshFilaments();
-        showToast('Marked as printed', 'success');
-    } catch {
-        showToast('Failed to log print', 'error');
-    }
-}
-
-async function undoPrint() {
-    if (!selectedModel.value) return;
-    try {
-        applyPrintResult(await apiUndoPrint(selectedModel.value.id));
-        await loadPrintHistory(selectedModel.value.id);
-        await refreshFilaments();
-    } catch {
-        showToast('Failed to undo print', 'error');
-    }
-}
-
-async function deletePrintEntry(printId) {
-    if (!selectedModel.value) return;
-    const { ok } = await apiDeletePrint(printId);
-    if (!ok) { showToast('Failed to delete print', 'error'); return; }
-    try {
-        const fresh = await apiGetModel(selectedModel.value.id);
-        if (fresh) {
-            applyPrintResult({
-                print_count: fresh.print_count,
-                last_printed_at: fresh.last_printed_at,
-            });
-        }
-    } catch { /* ignore refetch failure */ }
-    await loadPrintHistory(selectedModel.value.id);
-    await refreshFilaments();
-}
 
 // Drag-and-drop model cards onto sidebar collections
 const draggedModelIds = ref([]);

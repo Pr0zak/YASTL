@@ -4,7 +4,7 @@
  * Vue 3 composable wrapping Three.js scene setup, model loading, and cleanup.
  * Provides reactive loading/error state and auto-disposes on component unmount.
  */
-import { ref, onUnmounted } from 'vue';
+import { ref, onUnmounted, getCurrentInstance } from 'vue';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
@@ -1532,7 +1532,10 @@ export function useViewer() {
     }
 
     // Auto-cleanup when the component using this composable unmounts
-    onUnmounted(() => {
+    // App.vue creates the viewer lazily (after the first model opens), outside
+    // any component's setup, where onUnmounted has nothing to attach to and
+    // only warns. App disposes the viewer itself in that case.
+    if (getCurrentInstance()) onUnmounted(() => {
         dispose();
     });
 
