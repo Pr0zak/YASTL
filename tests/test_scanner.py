@@ -423,3 +423,18 @@ class TestInsertErrorModel:
             assert "crashed" in row[1]
         finally:
             await db.close()
+
+
+@pytest.mark.asyncio
+async def test_scan_exception_clears_is_scanning(scanner_env, monkeypatch):
+    """An exception inside a scan must not leave the scanner marked busy."""
+    scanner, _db_path, _lib, _lib_id = scanner_env
+
+    async def boom(*args, **kwargs):
+        scanner.is_scanning = True  # mimic a failure after the scan began
+        raise RuntimeError("disk on fire")
+
+    monkeypatch.setattr(scanner, "_get_libraries", boom)
+    with pytest.raises(RuntimeError):
+        await scanner.scan()
+    assert scanner.is_scanning is False
