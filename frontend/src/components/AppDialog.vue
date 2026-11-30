@@ -63,6 +63,10 @@ function focusables() {
 function onKeydown(e) {
     if (!isTop()) return;
     if (e.key === 'Escape') {
+        // An inline sub-form (e.g. "New collection" inside Import) handles its
+        // own Escape to cancel just itself; closing the whole dialog there
+        // would throw away everything else the user had filled in.
+        if (e.target instanceof Element && e.target.closest('[data-escape-local]')) return;
         e.stopImmediatePropagation();
         e.preventDefault();
         emit('close');

@@ -208,7 +208,7 @@ const emit = defineEmits([
                             <option v-for="col in collections" :key="col.id" :value="col.id">{{ col.name }}</option>
                             <option value="__new__">+ New collection…</option>
                         </select>
-                        <div v-if="inlineNewCollection.active" class="inline-new-collection">
+                        <div v-if="inlineNewCollection.active" class="inline-new-collection" data-escape-local>
                             <div class="import-inline-row">
                                 <input class="form-input" :value="inlineNewCollection.name" aria-label="New collection name"
                                        @input="emit('updateInlineNewCollectionName', $event.target.value)"
