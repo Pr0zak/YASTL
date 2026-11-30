@@ -124,13 +124,28 @@ def ensure_cached(
         except OSError:
             pass  # Re-extract if we can't stat
 
-    # Extract from zip to cache (streaming to avoid loading entire entry into memory)
+    # Extract from zip to cache (streaming to avoid loading entire entry into
+    # memory). Write to a temporary file and rename it into place: an
+    # interrupted or concurrent extraction used to leave a truncated file at
+    # cache_path, whose fresh mtime then made it look valid forever.
     import shutil
+    import tempfile
 
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        with zf.open(entry_name) as src:
-            with open(cache_path, "wb") as dst:
-                shutil.copyfileobj(src, dst, length=256 * 1024)
+    fd, tmp_path = tempfile.mkstemp(
+        dir=cache_subdir, prefix=f".{model_id}-", suffix=".part"
+    )
+    try:
+        with os.fdopen(fd, "wb") as dst:
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                with zf.open(entry_name) as src:
+                    shutil.copyfileobj(src, dst, length=256 * 1024)
+        os.replace(tmp_path, cache_path)
+    except BaseException:
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
+        raise
 
     return cache_path
 

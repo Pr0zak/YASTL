@@ -556,6 +556,7 @@ const importDestinationName = computed(() => {
 });
 
 function closeImportModal() {
+    cancelInlineNewCollection();
     _closeImportModal(showDetail.value, showSettings.value);
 }
 

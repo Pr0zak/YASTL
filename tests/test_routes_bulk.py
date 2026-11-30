@@ -215,3 +215,35 @@ class TestBulkDelete:
             "/api/bulk/delete", json={"model_ids": []}
         )
         assert resp.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_bulk_delete_removes_cached_files(client, monkeypatch):
+    """Bulk delete clears the zip extraction and every preview of each model."""
+    from app.config import settings
+    from tests.conftest import insert_test_model
+
+    monkeypatch.setattr(settings, "MODEL_LIBRARY_THUMBNAIL_PATH", client._thumb_dir)
+    mid = await insert_test_model(
+        client._db_path, name="inzip", file_path="/tmp/kit.zip/a.stl",
+        zip_path="/tmp/kit.zip",
+    )
+    keep = await insert_test_model(client._db_path, name="keep", file_path="/tmp/keep.stl")
+    zc = client._thumb_dir / "zip_cache"
+    pc = client._thumb_dir / "preview_cache"
+    zc.mkdir()
+    pc.mkdir()
+    doomed = [
+        zc / f"{mid}.stl",
+        pc / f"{mid}.v4-detailed.glb.gz",
+        pc / f"{mid}.v4-fast.glb.gz",
+        pc / f"plate_{mid}_0.v4.glb",
+    ]
+    kept = pc / f"{keep}.v4-detailed.glb.gz"
+    for f in [*doomed, kept]:
+        f.write_bytes(b"x")
+
+    resp = await client.post("/api/bulk/delete", json={"model_ids": [mid]})
+    assert resp.status_code == 200
+    assert not any(f.exists() for f in doomed)
+    assert kept.exists()

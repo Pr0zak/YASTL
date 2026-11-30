@@ -233,3 +233,23 @@ class TestTagProvenance:
         assert resp.json()["removed"] == 1
         tags = resp.json()["model"]["tags"]
         assert "keep" in tags and "auto1" not in tags
+
+
+@pytest.mark.asyncio
+class TestNormalizeNamespacedTags:
+    async def test_namespaced_tags_are_kept(self, client):
+        """normalize keeps namespace:value tags and only repairs the value."""
+        for name in ("author:jane-doe", "license:CC BY", "(bishop)", "+0"):
+            await client.post("/api/tags", json={"name": name})
+
+        resp = await client.post("/api/tags/normalize")
+        assert resp.status_code == 200
+        data = resp.json()
+        dropped = data["examples"]["dropped"]
+        assert "author:jane-doe" not in dropped
+        assert "+0" in dropped
+
+        names = {t["name"] for t in (await client.get("/api/tags")).json()["tags"]}
+        assert "author:jane-doe" in names
+        assert "license:CC BY" in names  # left exactly as written
+        assert "bishop" in names

@@ -354,7 +354,7 @@ async def _generate_all_previews() -> None:
     """Build decimated GLB previews for every large active model missing one."""
     import os
 
-    from app.api._helpers import _resolve_model_file
+    from app.api._helpers import resolve_model_file
 
     cache_dir = os.path.join(
         str(app_settings.MODEL_LIBRARY_THUMBNAIL_PATH), "preview_cache"
@@ -382,7 +382,7 @@ async def _generate_all_previews() -> None:
         for row in rows:
             model_id = row["id"]
             cache_path = os.path.join(cache_dir, preview_cache_name(model_id, detail))
-            resolved = _resolve_model_file(row)
+            resolved = await resolve_model_file(row)
             try:
                 if resolved and not (
                     os.path.exists(cache_path)

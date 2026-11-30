@@ -107,6 +107,36 @@ def _resolve_model_file(model: dict) -> str | None:
         return None
 
 
+async def resolve_model_file(model: dict) -> str | None:
+    """Async wrapper for ``_resolve_model_file``.
+
+    Extracting a zip entry reads and writes the whole file (often over NFS),
+    so request handlers run it in a thread instead of on the event loop.
+    """
+    import asyncio
+
+    return await asyncio.to_thread(_resolve_model_file, model)
+
+
+def remove_model_caches(model_id: int) -> None:
+    """Delete every cached derivative of a model: its zip extraction and
+    its preview GLBs (all detail levels and every 3MF plate)."""
+    root = str(settings.MODEL_LIBRARY_THUMBNAIL_PATH)
+    zip_handler.cleanup_zip_cache(root, model_id)
+    preview_dir = os.path.join(root, "preview_cache")
+    try:
+        names = os.listdir(preview_dir)
+    except OSError:
+        return
+    prefixes = (f"{model_id}.", f"plate_{model_id}_")
+    for name in names:
+        if name.startswith(prefixes):
+            try:
+                os.remove(os.path.join(preview_dir, name))
+            except OSError:
+                pass
+
+
 async def _fetch_model_with_relations(
     db: aiosqlite.Connection,
     model_id: int,
@@ -251,6 +281,11 @@ async def apply_auto_tags(db: aiosqlite.Connection, model_id: int) -> int:
         )
         tags_added += 1
 
+    if tags_added:
+        # Tags are part of the search index, so new tags must reach it.
+        from app.database import update_fts_for_model
+
+        await update_fts_for_model(db, model_id)
     return tags_added
 
 

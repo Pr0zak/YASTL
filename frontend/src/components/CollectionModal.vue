@@ -36,7 +36,7 @@ const emit = defineEmits([
             </li>
         </ul>
 
-        <form v-if="inlineNewCollection.active" class="inline-new-collection"
+        <form v-if="inlineNewCollection.active" class="inline-new-collection" data-escape-local
               @submit.prevent="emit('confirmInlineNewCollection', 'addToCollection')">
             <label class="form-label" for="new-col-name">New collection</label>
             <div class="inline-new-row">

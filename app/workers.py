@@ -26,6 +26,7 @@ import concurrent.futures.process
 import logging
 import os
 import resource
+import threading
 from concurrent.futures import ProcessPoolExecutor
 
 logger = logging.getLogger("yastl")
@@ -46,6 +47,9 @@ _WORKER_MEMORY_LIMIT_MB: int = 6144  # 6 GB
 # and recycle the pool after a threshold to shed accumulated memory.
 _job_count: int = 0
 _RECYCLE_EVERY: int = 25  # recycle worker after this many jobs
+# Set when a recycle was asked for while the pool was busy, so the next
+# maybe_recycle() does it even though the job count was reset or is low.
+_recycle_due: bool = False
 
 
 def _get_memory_mb() -> float:
@@ -124,24 +128,107 @@ def get_pool() -> ProcessPoolExecutor | None:
     return _pool
 
 
+def _pool_busy(pool: ProcessPoolExecutor) -> bool:
+    """True while the pool still has submitted jobs that have not finished."""
+    return bool(getattr(pool, "_pending_work_items", None))
+
+
+def _new_pool() -> ProcessPoolExecutor:
+    return ProcessPoolExecutor(max_workers=_max_workers, initializer=_worker_init)
+
+
+def _retire_pool(pool: ProcessPoolExecutor, kill: bool) -> None:
+    """Stop a replaced pool's workers. Runs in a background thread.
+
+    With ``kill`` the worker processes are terminated first (SIGTERM, then
+    SIGKILL after a grace period): a hung or crashed worker never finishes on
+    its own, and an abandoned one keeps holding up to the worker memory limit.
+    Jobs still queued on the old pool then fail with ``BrokenProcessPool``,
+    which every caller already handles; they are deliberately not cancelled,
+    because cancelling an awaited future cancels the awaiting task (a scan).
+    """
+    if kill:
+        procs = list((getattr(pool, "_processes", None) or {}).values())
+        for proc in procs:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+        for proc in procs:
+            try:
+                proc.join(5)
+                if proc.is_alive():
+                    proc.kill()
+                    proc.join(5)
+            except Exception:
+                pass
+    try:
+        pool.shutdown(wait=True)
+    except Exception:
+        pass
+
+
+def _replace_pool(kill: bool, reason: str) -> None:
+    """Swap in a fresh pool now and retire the old one off the event loop."""
+    global _pool, _job_count, _recycle_due
+    old = _pool
+    _pool = _new_pool()
+    _job_count = 0
+    _recycle_due = False
+    if kill:
+        logger.warning("Process pool replaced (%s); killing old workers", reason)
+    else:
+        logger.info("Process pool recycled (max_workers=%d)", _max_workers)
+    if old is not None:
+        threading.Thread(
+            target=_retire_pool, args=(old, kill), name="pool-retire", daemon=True
+        ).start()
+
+
 def recycle_pool() -> None:
     """Shut down the current pool and create a fresh one.
 
     This kills the worker process(es), releasing all accumulated memory
     back to the OS (numpy arrays, trimesh caches, etc.).  The new pool
     starts with a clean worker that only loads ~300 MB on first use.
+
+    Only an idle pool is recycled. ``shutdown(wait=True)`` on a pool that is
+    still running another caller's job would block the event loop until that
+    job finished, and recycling it without waiting would run two workers at
+    once, which the 8 GB container cannot afford. A busy pool is left alone;
+    the job count stays over the threshold, so the next ``maybe_recycle()``
+    tries again.
     """
-    global _pool, _job_count
+    global _recycle_due
     if _pool is None:
         return
+    if _pool_busy(_pool):
+        logger.info("Process pool busy — recycle deferred")
+        _recycle_due = True
+        return
+    _recycle_due = False
     log_memory("recycle_before")
-    _pool.shutdown(wait=True)
-    _pool = ProcessPoolExecutor(
-        max_workers=_max_workers, initializer=_worker_init,
-    )
-    _job_count = 0
-    logger.info("Process pool recycled (max_workers=%d)", _max_workers)
+    _replace_pool(kill=False, reason="recycle")
     log_memory("recycle_after")
+
+
+def kill_pool(pool: ProcessPoolExecutor | None = None) -> None:
+    """Kill a hung worker and replace the pool, without blocking the loop.
+
+    ``pool`` is the pool the hung job was submitted to. If it has already been
+    replaced (another caller got there first), only the stray old workers are
+    killed; the current healthy pool is left alone.
+    """
+    target = pool if pool is not None else _pool
+    if target is None:
+        return
+    if target is _pool:
+        _replace_pool(kill=True, reason="worker hung")
+        log_memory("pool_kill")
+    else:
+        threading.Thread(
+            target=_retire_pool, args=(target, True), name="pool-retire", daemon=True
+        ).start()
 
 
 def tick_job() -> None:
@@ -156,28 +243,19 @@ def maybe_recycle() -> None:
     Call this after each CPU-bound job (metadata extraction, thumbnail
     generation, hashing) to automatically shed accumulated memory.
     """
-    if _job_count >= _RECYCLE_EVERY:
+    if _recycle_due or _job_count >= _RECYCLE_EVERY:
         recycle_pool()
 
 
-def recover_pool() -> None:
-    """Replace a broken pool with a fresh one.
+def recover_pool(pool: ProcessPoolExecutor | None = None) -> None:
+    """Replace a broken or hung pool with a fresh one.
 
-    Called when a ``BrokenProcessPool`` exception indicates the worker
-    was killed (e.g. by RLIMIT_AS or OOM killer).
+    Called when a job times out or a ``BrokenProcessPool`` exception shows the
+    worker was killed (e.g. by RLIMIT_AS or the OOM killer). Old workers are
+    killed in a background thread rather than abandoned.
     """
-    global _pool, _job_count
-    logger.warning("Worker process crashed — recreating pool")
-    try:
-        if _pool is not None:
-            _pool.shutdown(wait=False, cancel_futures=True)
-    except Exception:
-        pass
-    _pool = ProcessPoolExecutor(
-        max_workers=_max_workers, initializer=_worker_init,
-    )
-    _job_count = 0
-    log_memory("pool_recover")
+    logger.warning("Worker process crashed or hung — recreating pool")
+    kill_pool(pool)
 
 
 def shutdown_pool() -> None:
@@ -217,13 +295,13 @@ async def run_cpu_job(func, *args, timeout: float = 300.0, recycle: bool = False
         )
     except TimeoutError:
         logger.warning(
-            "CPU job %s timed out after %.0fs — recycling pool",
+            "CPU job %s timed out after %.0fs — killing the worker",
             getattr(func, "__name__", func), timeout,
         )
-        recycle_pool()
+        kill_pool(pool)
         raise
     except concurrent.futures.process.BrokenProcessPool:
-        recover_pool()
+        recover_pool(pool)
         raise
     tick_job()
     if recycle:

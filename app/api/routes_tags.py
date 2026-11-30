@@ -300,6 +300,7 @@ async def normalize_tags(request: Request, dry_run: bool = False):
 
         cursor = await db.execute("SELECT id, name FROM tags")
         rows = [dict(r) for r in await cursor.fetchall()]
+        touched_models: set[int] = set()
         by_name = {r["name"].lower(): r["id"] for r in rows}
 
         # A tag that already looks like a tag: letters and digits, optionally
@@ -328,11 +329,32 @@ async def normalize_tags(request: Request, dry_run: bool = False):
                 return "-".join(words)
             return ""
 
+        # "namespace:value" tags (author:Jane Doe, license:CC BY) are a display
+        # convention the UI understands, and their values are written verbatim
+        # by imports and Connect captures. Repairing the whole string turned the
+        # colon into a space and deleted the tag as a title; repairing only the
+        # value would make the next capture of the same author create a second
+        # tag. So a tag with a well-formed namespace and a value is left alone.
+        namespaced = re.compile(r"^[a-z0-9]+(?:[-_][a-z0-9]+)*:\S")
+
+        def repair_tag(name: str) -> str:
+            low = name.strip().lower()
+            if namespaced.match(low):
+                return low
+            return repair(name)
+
         for row in rows:
             original = row["name"]
-            cleaned = repair(original)
+            cleaned = repair_tag(original)
             if cleaned == original.lower():
                 continue
+            if not dry_run:
+                # Remember which models carry this tag before it is renamed,
+                # merged or deleted, so their search entries can be rebuilt.
+                cursor = await db.execute(
+                    "SELECT model_id FROM model_tags WHERE tag_id = ?", (row["id"],)
+                )
+                touched_models.update(r["model_id"] for r in await cursor.fetchall())
 
             if not cleaned:
                 dropped.append(original)
@@ -360,6 +382,9 @@ async def normalize_tags(request: Request, dry_run: bool = False):
                     by_name[cleaned] = row["id"]
 
         if not dry_run:
+            # Tag names are part of the search index.
+            for model_id in touched_models:
+                await update_fts_for_model(db, model_id)
             await db.commit()
 
     return {
