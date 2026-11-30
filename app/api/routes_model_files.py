@@ -412,14 +412,23 @@ async def regenerate_model_thumbnail(request: Request, model_id: int):
     thumb_mode = await get_setting("thumbnail_mode", "solid")
     thumb_quality = await get_setting("thumbnail_quality", "fast")
 
-    thumb_filename: str | None = await asyncio.to_thread(
-        thumbnail.generate_thumbnail,
-        actual_path,
-        thumbnail_path,
-        model_id,
-        thumb_mode,
-        thumb_quality,
-    )
+    # Rendering loads the whole mesh with trimesh, so it belongs in the worker
+    # process like every other CPU job: run in a thread it held the GIL in the
+    # web process and stalled every other request for the duration.
+    try:
+        thumb_filename: str | None = await run_cpu_job(
+            thumbnail.generate_thumbnail,
+            actual_path,
+            thumbnail_path,
+            model_id,
+            thumb_mode,
+            thumb_quality,
+        )
+    except Exception as e:  # noqa: BLE001 - timeout or a crashed worker
+        logger.warning("Thumbnail regeneration failed for model %s: %s", model_id, e)
+        raise HTTPException(
+            status_code=503, detail="Thumbnail worker failed; try again"
+        )
 
     if thumb_filename is None:
         raise HTTPException(
