@@ -643,6 +643,9 @@ const selectedLibrary = computed(() => {
 
 // Enrich models with matching smart collections
 function matchesSmartRules(model, rules) {
+    // Models carry category names, not ids, so an id rule can't be checked
+    // here. Claim no match rather than tag every card with the collection.
+    if (rules.category_ids && rules.category_ids.length) return false;
     if (rules.format && (model.file_format || '').toLowerCase() !== rules.format.toLowerCase()) return false;
     if (rules.tags && rules.tags.length) {
         const modelTags = model.tags || [];
