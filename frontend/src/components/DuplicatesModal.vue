@@ -22,6 +22,7 @@ const mode = ref('exact'); // 'exact' | 'near'
 const groups = ref([]);
 const totalGroups = ref(0);
 const loading = ref(false);
+const loadError = ref(false);
 const offset = ref(0);
 const limit = 25;
 const busyKey = ref(null);
@@ -32,6 +33,7 @@ function groupKey(group) {
 
 async function load() {
     loading.value = true;
+    loadError.value = false;
     try {
         if (mode.value === 'near') {
             const data = await apiFindNearDuplicates(limit, offset.value);
@@ -43,7 +45,10 @@ async function load() {
             totalGroups.value = data.total_groups || 0;
         }
     } catch {
+        // An empty list here would claim "No duplicates", which is not
+        // what happened.
         groups.value = [];
+        loadError.value = true;
     } finally {
         loading.value = false;
     }
@@ -119,6 +124,12 @@ function prevPage() {
         </template>
 
         <div v-if="loading && !groups.length" class="dup-loading"><div class="spinner spinner-sm"></div></div>
+
+        <div v-else-if="loadError" class="dialog-empty" role="alert">
+            <div class="dialog-empty-title">Couldn't check for duplicates</div>
+            <p class="dialog-empty-text">The server didn't answer. Check that YASTL is running, then try again.</p>
+            <button type="button" class="btn btn-secondary btn-sm" @click="load">Try again</button>
+        </div>
 
         <div v-else-if="!groups.length" class="dialog-empty">
             <div class="dialog-empty-icon" v-html="ICONS.check"></div>

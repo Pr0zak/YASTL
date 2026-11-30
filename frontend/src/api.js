@@ -256,6 +256,12 @@ export async function apiTriggerScan(mode = 'full', libraryId = null) {
     return { ok: res.ok, data: json };
 }
 
+export async function apiGetJobs() {
+    const res = await fetch('/api/settings/jobs');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+}
+
 export async function apiGetScanStatus() {
     const res = await fetch('/api/scan/status');
     if (!res.ok) throw new Error(`HTTP ${res.status}`);

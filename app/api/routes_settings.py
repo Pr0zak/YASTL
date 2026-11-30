@@ -312,6 +312,39 @@ async def regenerate_thumbnails(request: Request, background_tasks: BackgroundTa
     return {"detail": "Thumbnail regeneration started in background"}
 
 
+_JOB_LABELS: tuple[tuple[str, str, dict], ...] = (
+    ("thumbnails", "Regenerating thumbnails", _regen_progress),
+    ("previews", "Generating 3D previews", _preview_progress),
+    ("auto_tag", "Auto-tagging models", _autotag_progress),
+    ("metadata", "Extracting metadata", _metadata_progress),
+    ("embeddings", "Building search embeddings", _embed_progress),
+    ("ai_tag", "AI tagging", _ai_tag_progress),
+)
+
+
+@router.get("/jobs")
+async def running_jobs():
+    """Every background job that is running now, for the app-wide banner.
+
+    Each job also has its own status endpoint, but those were only polled by
+    the browser tab that started the job, so a job started elsewhere, or
+    still running after a reload, was invisible.
+    """
+    from app.services.importer import get_import_progress
+
+    jobs = [
+        {"key": key, "label": label, "total": prog.get("total", 0),
+         "completed": prog.get("completed", 0)}
+        for key, label, prog in _JOB_LABELS
+        if prog.get("running")
+    ]
+    imp = get_import_progress()
+    if imp.get("running"):
+        jobs.append({"key": "import", "label": "Importing links",
+                     "total": imp.get("total", 0), "completed": imp.get("completed", 0)})
+    return {"jobs": jobs}
+
+
 @router.get("/regenerate-thumbnails/status")
 async def regenerate_thumbnails_status():
     """Return the current progress of thumbnail regeneration."""

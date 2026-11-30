@@ -38,7 +38,7 @@ watch(() => props.open, (open) => {
 
 const matches = computed(() => {
     const q = query.value.trim().toLowerCase();
-    if (!q) return props.items;
+    if (!q) return props.items.filter((i) => !i.quiet);
     // Match on the full path when one is supplied, so searching "chess" finds a
     // nested category without the user knowing where it lives.
     return props.items.filter((i) =>
@@ -79,7 +79,9 @@ const selectedSet = computed(() => new Set(props.selected));
         </div>
 
         <div class="facet-list" role="listbox" :aria-multiselectable="String(!single)" :aria-label="title">
-            <button v-for="item in visible" :key="item.id ?? item.name"
+            <template v-for="(item, i) in visible" :key="item.id ?? item.name">
+            <div v-if="item.group && item.group !== visible[i - 1]?.group" class="facet-group" role="presentation">{{ item.group }}</div>
+            <button
                     class="facet-item" :class="{ on: selectedSet.has(item.id ?? item.name) }"
                     role="option" :aria-selected="String(selectedSet.has(item.id ?? item.name))"
                     :style="item.depth ? { paddingLeft: (14 + item.depth * 14) + 'px' } : null"
@@ -89,6 +91,7 @@ const selectedSet = computed(() => new Set(props.selected));
                 <span v-if="item.path && item.depth" class="facet-item-path">{{ item.path }}</span>
                 <span v-if="item.count != null" class="facet-item-count">{{ item.count.toLocaleString() }}</span>
             </button>
+            </template>
             <button v-if="matches.length > shown" class="btn btn-ghost facet-more" @click="shown += PAGE">
                 Show more ({{ (matches.length - shown).toLocaleString() }} left)
             </button>
