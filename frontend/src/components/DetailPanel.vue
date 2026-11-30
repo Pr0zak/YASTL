@@ -7,6 +7,7 @@ import { computed, ref, reactive, watch, onBeforeUnmount } from 'vue';
 import { ICONS } from '../icons.js';
 import { formatFileSize, formatNumber, formatDimensions, formatDate } from '../search.js';
 import { parseTag, tagColorStyle } from '../tags.js';
+import { formatDescription } from '../description.js';
 
 // On touch devices the 3D canvas grabs drags for orbit, which fights scrolling
 // the detail sheet. Keep the viewer inert until the user taps to interact, so
@@ -139,6 +140,17 @@ watch(() => props.selectedModel?.id, () => {
 // Heavy sections start collapsed. The panel used to render every one of them
 // inline, which is what made the old More tab a 1358px wall of unrelated
 // material; a count in the header tells you whether opening one is worth it.
+// Description: shown as formatted prose, clamped when long, edited only
+// through the pencil (a click on the text used to start an edit).
+const descBlocks = computed(() => formatDescription(props.selectedModel?.description));
+const descLong = computed(() => {
+    const blocks = descBlocks.value;
+    const chars = blocks.reduce((n, b) => n + (b.text ? b.text.length : b.items.join(' ').length), 0);
+    return chars > 420 || blocks.length > 4;
+});
+const descExpanded = ref(false);
+watch(() => props.selectedModel?.id, () => { descExpanded.value = false; });
+
 const openSections = reactive({ docs: false, plates: false, variants: false, related: false });
 function toggleSection(key) {
     openSections[key] = !openSections[key];
@@ -675,13 +687,25 @@ onBeforeUnmount(() => {
 
                             <!-- Description -->
                             <div v-if="selectedModel.description || isEditingDesc" class="info-section">
-                                <div class="info-section-title">Description</div>
-                                <button v-if="!isEditingDesc"
-                                     @click="emit('startEditDesc')"
-                                     class="editable-value"
-                                     title="Edit description">
-                                    {{ selectedModel.description }}
-                                </button>
+                                <div class="info-section-title info-section-title-row">
+                                    <span>Description</span>
+                                    <button v-if="!isEditingDesc" type="button" class="section-edit-btn"
+                                            aria-label="Edit description" title="Edit description"
+                                            @click="emit('startEditDesc')" v-html="ICONS.edit"></button>
+                                </div>
+                                <template v-if="!isEditingDesc">
+                                    <div class="description-body" :class="{ 'is-clamped': descLong && !descExpanded }">
+                                        <template v-for="(block, i) in descBlocks" :key="i">
+                                            <p v-if="block.type === 'p'">{{ block.text }}</p>
+                                            <ul v-else><li v-for="(item, j) in block.items" :key="j">{{ item }}</li></ul>
+                                        </template>
+                                    </div>
+                                    <button v-if="descLong" type="button" class="description-toggle"
+                                            :aria-expanded="String(descExpanded)"
+                                            @click="descExpanded = !descExpanded">
+                                        {{ descExpanded ? 'Show less' : 'Show more' }}
+                                    </button>
+                                </template>
                                 <div v-else class="editable-field">
                                     <textarea :value="editDesc"
                                               @input="emit('update:editDesc', $event.target.value)"

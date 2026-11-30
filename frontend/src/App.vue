@@ -43,6 +43,7 @@ import {
     apiSearchModels,
     apiTriggerScan,
     apiGetScanStatus,
+    apiGetJobs,
     apiCancelScan,
     apiToggleFavorite,
     apiGetFavoritesCount,
@@ -365,6 +366,7 @@ async function loadFormatCounts() {
     }
 }
 const statsLoading = ref(false);
+const statsError = ref(false);
 
 // System status indicator
 const systemStatus = reactive({
@@ -583,15 +585,13 @@ const scanProgress = computed(() => {
     );
 });
 
-const bgTaskPercent = computed(() => {
-    if (regeneratingThumbnails.value && regenProgress.total > 0)
-        return Math.round((regenProgress.completed / regenProgress.total) * 100);
-    if (autoTagging.value && autoTagProgress.total > 0)
-        return Math.round((autoTagProgress.completed / autoTagProgress.total) * 100);
-    if (extractingMetadata.value && metadataProgress.total > 0)
-        return Math.round((metadataProgress.completed / metadataProgress.total) * 100);
-    return 0;
-});
+// A job started from this tab shows in the banner at once, not on the next
+// idle poll.
+watch(
+    () => [regeneratingThumbnails.value, autoTagging.value, extractingMetadata.value,
+        generatingPreviews.value, aiTaggingAll.value].some(Boolean),
+    (busy) => { if (busy) fetchJobs(); },
+);
 
 const hasMore = computed(() => {
     return pagination.offset + pagination.limit < pagination.total;
@@ -807,9 +807,9 @@ async function fetchModels(append = false) {
         const q = searchQuery.value.trim();
         let data;
         if (q) {
-            // Sort defaults to BM25 relevance for searches; only a
-            // user-changed sort overrides it.
-            if (filters.sortBy !== 'updated_at' || filters.sortOrder !== 'desc') {
+            // "Relevance" is the server's BM25 default for a search; any
+            // other choice overrides it.
+            if (filters.sortBy !== 'relevance') {
                 params.append('sort_by', filters.sortBy);
                 params.append('sort_order', filters.sortOrder);
             }
@@ -819,7 +819,7 @@ async function fetchModels(append = false) {
             }
             data = await apiSearchModels(params);
         } else {
-            params.append('sort_by', filters.sortBy);
+            params.append('sort_by', filters.sortBy === 'relevance' ? 'updated_at' : filters.sortBy);
             params.append('sort_order', filters.sortOrder);
             if (favoritesFirst.value) params.append('favorites_first', 'true');
             data = await apiGetModels(params);
@@ -896,6 +896,28 @@ async function fetchCategories() {
     }
 }
 
+// Background jobs (thumbnails, previews, tagging, imports...) from the
+// server, so the banner shows them whichever tab started them.
+const backgroundJobs = ref([]);
+let jobsPollTimer = null;
+async function fetchJobs() {
+    try {
+        backgroundJobs.value = (await apiGetJobs()).jobs || [];
+    } catch {
+        // Keep the last known list; the next poll tries again.
+    }
+    clearTimeout(jobsPollTimer);
+    // Quick while something runs, slow while idle; skip hidden tabs.
+    const delay = backgroundJobs.value.length ? 2000 : 15000;
+    jobsPollTimer = setTimeout(() => {
+        if (document.visibilityState === 'visible') fetchJobs();
+        else jobsPollTimer = setTimeout(fetchJobs, delay);
+    }, delay);
+}
+function jobPercent(job) {
+    return job.total > 0 ? Math.round((job.completed / job.total) * 100) : 0;
+}
+
 async function fetchScanStatus() {
     try {
         const data = await apiGetScanStatus();
@@ -940,6 +962,7 @@ async function openStats() {
     showStats.value = true;
     document.body.classList.add('modal-open');
     statsLoading.value = true;
+    statsError.value = false;
     fetchSystemStatus();
     apiGetPrintInventory()
         .then(({ ok, data }) => { printInventory.value = ok ? (data.locations || []) : []; })
@@ -947,7 +970,7 @@ async function openStats() {
     try {
         statsData.value = await apiGetStats();
     } catch (err) {
-        showToast('Failed to load stats', 'error');
+        statsError.value = true;
         console.error('fetchStats error:', err);
     } finally {
         statsLoading.value = false;
@@ -2308,6 +2331,16 @@ async function onPopState() {
 // no-ops when the URL already matches, so restores don't re-push.
 watch(filters, () => syncUrl(true), { deep: true });
 watch(searchQuery, () => syncUrl(false));
+// A search ranks by relevance unless the user picked another sort; leaving
+// the search puts the library's default back.
+watch(() => !!searchQuery.value.trim(), (searching) => {
+    if (searching && filters.sortBy === 'updated_at' && filters.sortOrder === 'desc') {
+        filters.sortBy = 'relevance';
+    } else if (!searching && filters.sortBy === 'relevance') {
+        filters.sortBy = 'updated_at';
+        filters.sortOrder = 'desc';
+    }
+}, { immediate: true });
 
 onMounted(() => {
     const initialParams = applyUrlState();
@@ -2318,6 +2351,7 @@ onMounted(() => {
     fetchTags();
     fetchCategories();
     fetchScanStatus();
+    fetchJobs();
     fetchSystemStatus();
     fetchCollections();
     fetchFavoritesCount();
@@ -2546,6 +2580,7 @@ function editSmartCollection(col) {
          ============================================================ -->
     <FilterBar
         :filters="filters"
+        :searching="!!searchQuery.trim()"
         :activeFilters="breadcrumbTrail"
         :hasActiveFilters="hasActiveFilters"
         :allTags="allTags"
@@ -2632,18 +2667,14 @@ function editSmartCollection(col) {
                 </button>
             </div>
 
-            <!-- Background Task Progress Banner -->
-            <div v-if="regeneratingThumbnails || autoTagging || extractingMetadata" class="scan-banner">
+            <!-- Background jobs: one row per running job -->
+            <div v-for="job in backgroundJobs" :key="job.key" class="scan-banner" role="status">
                 <div class="spinner spinner-sm"></div>
-                <span class="scan-text">
-                    <template v-if="regeneratingThumbnails">Regenerating thumbnails...</template>
-                    <template v-else-if="autoTagging">Auto-tagging models...</template>
-                    <template v-else-if="extractingMetadata">Extracting metadata...</template>
-                </span>
+                <span class="scan-text">{{ job.label }}…</span>
                 <div class="scan-progress-bar">
-                    <div class="scan-progress-fill" :style="{ width: bgTaskPercent + '%' }"></div>
+                    <div class="scan-progress-fill" :style="{ width: jobPercent(job) + '%' }"></div>
                 </div>
-                <span class="scan-stats">{{ bgTaskPercent }}%</span>
+                <span class="scan-stats">{{ job.completed.toLocaleString() }} / {{ job.total.toLocaleString() }}</span>
             </div>
 
             <!-- Loading State (list view uses a spinner; grid uses skeleton cards) -->
@@ -2938,6 +2969,8 @@ function editSmartCollection(col) {
         :showStats="showStats"
         :stats="statsData"
         :statsLoading="statsLoading"
+        :statsError="statsError"
+        @retry="openStats"
         :systemStatus="systemStatus"
         :printInventory="printInventory"
         @close="closeStats"

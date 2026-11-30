@@ -15,6 +15,8 @@ import FacetPicker from './FacetPicker.vue';
 
 const props = defineProps({
     filters: { type: Object, required: true },
+    /** A search query is active: offer (and default to) Relevance. */
+    searching: { type: Boolean, default: false },
     /** Applied filters as crumbs: [{ type, label, ... }] */
     activeFilters: { type: Array, default: () => [] },
     hasActiveFilters: { type: Boolean, default: false },
@@ -52,7 +54,7 @@ const emit = defineEmits([
     'saveAsCollection',
 ]);
 
-const SORTS = [
+const BASE_SORTS = [
     { value: 'updated_at', label: 'Date modified' },
     { value: 'created_at', label: 'Date added' },
     { value: 'name', label: 'Name' },
@@ -60,6 +62,9 @@ const SORTS = [
     { value: 'vertex_count', label: 'Vertices' },
     { value: 'face_count', label: 'Faces' },
 ];
+const SORTS = computed(() => (props.searching
+    ? [{ value: 'relevance', label: 'Relevance' }, ...BASE_SORTS]
+    : BASE_SORTS));
 
 const DENSITY_LABEL = { comfortable: 'Comfortable', compact: 'Compact', minimal: 'Pictures only' };
 
@@ -237,7 +242,7 @@ const sortDirLabel = computed(() => (props.filters.sortOrder === 'asc' ? 'ascend
                         @change="emit('setSortBy', $event.target.value)">
                     <option v-for="s in SORTS" :key="s.value" :value="s.value">{{ s.label }}</option>
                 </select>
-                <button class="btn-icon sort-dir-btn" @click="emit('toggleSortOrder')"
+                <button class="btn-icon sort-dir-btn" @click="emit('toggleSortOrder')" :disabled="filters.sortBy === 'relevance'"
                         :title="'Sorted ' + sortDirLabel + ', click to reverse'"
                         :aria-label="'Sorted ' + sortDirLabel + ', reverse order'"
                         v-html="filters.sortOrder === 'asc' ? ICONS.sortAsc : ICONS.sortDesc"></button>
@@ -266,7 +271,7 @@ const sortDirLabel = computed(() => (props.filters.sortOrder === 'asc' ? 'ascend
                                 @change="emit('setSortBy', $event.target.value)">
                             <option v-for="s in SORTS" :key="s.value" :value="s.value">{{ s.label }}</option>
                         </select>
-                        <button class="btn btn-secondary" @click="emit('toggleSortOrder')"
+                        <button class="btn btn-secondary" @click="emit('toggleSortOrder')" :disabled="filters.sortBy === 'relevance'"
                                 :aria-label="'Sorted ' + sortDirLabel + ', reverse order'">
                             <span v-html="filters.sortOrder === 'asc' ? ICONS.sortAsc : ICONS.sortDesc"></span>
                             {{ filters.sortOrder === 'asc' ? 'Asc' : 'Desc' }}

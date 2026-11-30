@@ -9,13 +9,14 @@ defineProps({
     showStats: { type: Boolean, default: false },
     stats: { type: Object, default: null },
     statsLoading: { type: Boolean, default: false },
+    statsError: { type: Boolean, default: false },
     systemStatus: { type: Object, default: () => ({ health: 'unknown', scanner: { status: 'unknown' }, watcher: { status: 'unknown' }, database: { status: 'unknown' }, thumbnails: { status: 'unknown' } }) },
     printInventory: { type: Array, default: () => [] },
 });
 
 // 'filter' asks the app to close this dialog and show the library narrowed to
 // one format / library / collection / tag / duplicates; 'openModel' opens one.
-const emit = defineEmits(['close', 'restartApp', 'filter', 'openModel']);
+const emit = defineEmits(['close', 'restartApp', 'filter', 'openModel', 'retry']);
 
 function formatSize(bytes) {
     if (!bytes || bytes === 0) return '0 B';
@@ -305,6 +306,13 @@ function tagOpacity(count, tags) {
                     </div>
                 </div>
 
+            </div>
+
+            <!-- Failed -->
+            <div v-else-if="statsError && !statsLoading" class="dialog-empty" role="alert">
+                <div class="dialog-empty-title">Couldn't load stats</div>
+                <p class="dialog-empty-text">The server didn't answer. Check that YASTL is running, then try again.</p>
+                <button type="button" class="btn btn-secondary btn-sm" @click="emit('retry')">Try again</button>
             </div>
 
             <!-- Loading -->
