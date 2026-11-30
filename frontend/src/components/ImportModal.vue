@@ -63,7 +63,10 @@ function onCollectionSelect(e) {
     const val = e.target.value;
     if (val === '__new__') {
         emit('startInlineNewCollection');
-    } else if (val === '' || val === 'null') {
+        return;
+    }
+    if (props.inlineNewCollection.active) emit('cancelInlineNewCollection');
+    if (val === '' || val === 'null') {
         emit('update:uploadCollectionId', null);
     } else {
         emit('update:uploadCollectionId', isNaN(Number(val)) ? val : Number(val));
@@ -200,18 +203,18 @@ const emit = defineEmits([
                     </div>
                     <div class="form-row">
                         <label class="form-label" for="upload-collection">Add to collection</label>
-                        <select id="upload-collection" class="form-input" :value="uploadCollectionId" @change="onCollectionSelect">
+                        <select id="upload-collection" class="form-input" :value="inlineNewCollection.active ? '__new__' : uploadCollectionId" @change="onCollectionSelect">
                             <option :value="null">None</option>
                             <option v-for="col in collections" :key="col.id" :value="col.id">{{ col.name }}</option>
                             <option value="__new__">+ New collection…</option>
                         </select>
-                        <div v-if="uploadCollectionId === '__new__'" class="inline-new-collection">
+                        <div v-if="inlineNewCollection.active" class="inline-new-collection">
                             <div class="import-inline-row">
                                 <input class="form-input" :value="inlineNewCollection.name" aria-label="New collection name"
                                        @input="emit('updateInlineNewCollectionName', $event.target.value)"
                                        placeholder="Collection name"
                                        @keydown.enter.prevent="emit('confirmInlineNewCollection', 'upload')"
-                                       @keydown.escape.stop="emit('update:uploadCollectionId', null)">
+                                       @keydown.escape.stop="emit('cancelInlineNewCollection')">
                                 <button type="button" class="btn btn-primary" @click="emit('confirmInlineNewCollection', 'upload')"
                                         :disabled="!inlineNewCollection.name.trim()">Create</button>
                             </div>
