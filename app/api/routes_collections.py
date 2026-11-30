@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 import aiosqlite
 
 from app.api._helpers import open_db
-from app.api._filters import category_clause
+from app.api._filters import smart_rule_clauses
 
 logger = logging.getLogger("yastl")
 
@@ -23,83 +23,12 @@ def _build_smart_count_query(
 ) -> tuple[str, list]:
     """Build a COUNT query from smart collection rules.
 
-    Returns (sql, params) for counting matching active models.
+    Returns (sql, params) for counting matching active models. The rules go
+    through the same builder as the model list and search, so the count in
+    the sidebar always matches what opening the collection shows.
     """
-    where = ["m.status = 'active'"]
-    params: list = []
-
-    if rules.get("format"):
-        where.append("LOWER(m.file_format) = LOWER(?)")
-        params.append(rules["format"])
-
-    if rules.get("library_id"):
-        where.append("m.library_id = ?")
-        params.append(int(rules["library_id"]))
-
-    if rules.get("tags"):
-        tags = rules["tags"]
-        placeholders = ",".join("?" for _ in tags)
-        tag_match = rules.get("tagMatch", "and")
-        if tag_match == "or":
-            where.append(
-                f"m.id IN ("
-                f"SELECT mt.model_id FROM model_tags mt "
-                f"JOIN tags t ON t.id = mt.tag_id "
-                f"WHERE t.name IN ({placeholders}))"
-            )
-            params.extend(tags)
-        else:
-            where.append(
-                f"m.id IN ("
-                f"SELECT mt.model_id FROM model_tags mt "
-                f"JOIN tags t ON t.id = mt.tag_id "
-                f"WHERE t.name IN ({placeholders}) "
-                f"GROUP BY mt.model_id "
-                f"HAVING COUNT(DISTINCT t.name) = ?)"
-            )
-            params.extend(tags)
-            params.append(len(tags))
-
-    cat_ids = [int(i) for i in (rules.get("category_ids") or []) if str(i).lstrip("-").isdigit()]
-    cat_clause = category_clause(cat_ids, rules.get("categories") or [])
-    if cat_clause:
-        where.append(cat_clause[0])
-        params.extend(cat_clause[1])
-
-    if rules.get("favoritesOnly"):
-        where.append("m.id IN (SELECT f.model_id FROM favorites f)")
-
-    if rules.get("duplicatesOnly"):
-        where.append(
-            "m.file_hash IS NOT NULL AND m.file_hash != '' "
-            "AND m.file_hash IN ("
-            "SELECT file_hash FROM models "
-            "WHERE file_hash IS NOT NULL AND file_hash != '' "
-            "AND status = 'active' "
-            "GROUP BY file_hash HAVING COUNT(*) > 1)"
-        )
-
-    if rules.get("sizeMin"):
-        where.append("m.file_size >= ?")
-        params.append(int(rules["sizeMin"]))
-
-    if rules.get("sizeMax"):
-        where.append("m.file_size <= ?")
-        params.append(int(rules["sizeMax"]))
-
-    if rules.get("dateRange"):
-        days_map = {
-            "last_7d": 7,
-            "last_30d": 30,
-            "last_90d": 90,
-            "last_365d": 365,
-        }
-        days = days_map.get(rules["dateRange"])
-        if days:
-            where.append(
-                f"m.created_at >= datetime('now', '-{days} days')"
-            )
-
+    where, params = smart_rule_clauses(rules)
+    where = ["m.status = 'active'", *where]
     sql = f"SELECT COUNT(*) as cnt FROM models m WHERE {' AND '.join(where)}"
     return sql, params
 

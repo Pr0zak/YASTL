@@ -665,6 +665,14 @@ function matchesSmartRules(model, rules) {
     if (rules.duplicatesOnly && !model.is_duplicate) return false;
     if (rules.sizeMin && (model.file_size || 0) < rules.sizeMin) return false;
     if (rules.sizeMax && (model.file_size || 0) > rules.sizeMax) return false;
+    if (rules.dateRange) {
+        // Same windows as the server (created_at is stored in UTC).
+        const days = { last_7d: 7, last_30d: 30, last_90d: 90, last_365d: 365 }[rules.dateRange];
+        if (days) {
+            const created = Date.parse(String(model.created_at || '').replace(' ', 'T') + 'Z');
+            if (!(created >= Date.now() - days * 86400000)) return false;
+        }
+    }
     return true;
 }
 
@@ -774,16 +782,14 @@ async function fetchModels(append = false) {
         }
         if (filters.favoritesOnly) params.append('favorites_only', 'true');
         if (filters.duplicatesOnly) params.append('duplicates_only', 'true');
-        // For non-smart collections, pass collection id to API
-        // (smart collections apply rules as filters instead)
+        // The server evaluates smart collections from their stored rules
+        // (all of them, size and date included) and manual ones by membership.
         if (filters.collection) {
             const col = collections.value.find(c => c.id === filters.collection);
-            if (!col || !col.is_smart) {
-                params.append('collection', filters.collection);
-                // "Failed to Process" collection contains error-status models
-                if (col && col.name === 'Failed to Process') {
-                    params.append('status', 'error');
-                }
+            params.append('collection', filters.collection);
+            // "Failed to Process" collection contains error-status models
+            if (col && col.name === 'Failed to Process') {
+                params.append('status', 'error');
             }
         }
         // Zip grouping / filtering
@@ -1734,17 +1740,6 @@ function removeBreadcrumb(crumb) {
     } else if (crumb.type === 'library') {
         filters.library_id = null;
     } else if (crumb.type === 'collection') {
-        // If it was a smart collection, also clear the applied rules
-        const col = collections.value.find(c => c.id === filters.collection);
-        if (col && col.is_smart) {
-            filters.format = '';
-            filters.tags = [];
-            filters.categories = [];
-            filters.categoryIds = [];
-            filters.library_id = null;
-            filters.favoritesOnly = false;
-            filters.duplicatesOnly = false;
-        }
         filters.collection = null;
     } else if (crumb.type === 'zip') {
         filters.zipPath = null;
@@ -1890,34 +1885,12 @@ async function fetchFavoritesCount() {
 function setCollectionFilter(collectionId) {
     closeSidebarIfMobile();
     if (filters.collection === collectionId) {
-        // Deselect: if smart, clear applied rules too
-        const col = collections.value.find(c => c.id === collectionId);
-        if (col && col.is_smart) {
-            filters.format = '';
-            filters.tags = [];
-            filters.categories = [];
-            filters.categoryIds = [];
-            filters.library_id = null;
-            filters.favoritesOnly = false;
-            filters.duplicatesOnly = false;
-        }
         filters.collection = null;
     } else {
-        const col = collections.value.find(c => c.id === collectionId);
-        if (!col) return;
+        if (!collections.value.some(c => c.id === collectionId)) return;
+        // Smart collections are evaluated on the server from their rules;
+        // their rules are no longer copied into the filter chips.
         filters.collection = collectionId;
-        // If smart, apply rules as filters
-        if (col.is_smart) {
-            const rules = typeof col.rules === 'string' ? JSON.parse(col.rules || '{}') : (col.rules || {});
-            filters.format = rules.format || '';
-            filters.tags = rules.tags ? [...rules.tags] : [];
-            filters.tagMatch = rules.tagMatch || 'and';
-            filters.categories = rules.categories ? [...rules.categories] : [];
-            filters.categoryIds = rules.category_ids ? [...rules.category_ids] : [];
-            filters.library_id = rules.library_id || null;
-            filters.favoritesOnly = rules.favoritesOnly || false;
-            filters.duplicatesOnly = rules.duplicatesOnly || false;
-        }
     }
     pagination.offset = 0;
     fetchModels();
