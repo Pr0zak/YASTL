@@ -5,6 +5,13 @@
 
 /* ---- CSS Variables ---- */
 :root {
+    /* Type scale: five steps on the 14px root, 12px floor. There were 27
+       sizes, and most working text (counts, chips, meta) sat at 8.4-10.5px. */
+    --fs-xs: 12px;   /* meta, counts, badges */
+    --fs-sm: 13px;   /* secondary text, chips, labels, controls */
+    --fs-md: 14px;   /* body */
+    --fs-lg: 16px;   /* section headings, emphasis */
+    --fs-xl: 20px;   /* panel titles */
     /* Ink-slate rather than the old purple-navy: the same family as the
        logo's deepest facet, but neutral enough that model renders (teal,
        red, green, purple) read as their own colours. */
@@ -34,6 +41,9 @@
     --plate-dot: rgba(166, 175, 192, 0.11);
     --danger: #e74c3c;
     --danger-hover: #ff5544;
+    /* Red as text (counts, errors) needs a lighter tone than red fills to
+       reach 4.5:1 on the dark surfaces. */
+    --danger-text: #f06a5d;
     --warning: #f39c12;
     --success: #27ae60;
     /* Brand aliases so --color-* usages don't fall back to off-brand blue */
@@ -111,6 +121,7 @@
     --border-light: #e2e6ec;
     --plate-dot: rgba(23, 32, 49, 0.09);
     --danger: #dc3545;
+    --danger-text: #c82333;
     --danger-hover: #e04050;
     --warning: #d98a0b;
     --success: #1f9d55;
@@ -225,8 +236,8 @@ img {
 /* ---- Utility classes ---- */
 .text-muted { color: var(--text-muted); }
 .text-accent { color: var(--accent); }
-.text-danger { color: var(--danger); }
-.text-sm { font-size: 0.8rem; }
+.text-danger { color: var(--danger-text); }
+.text-sm { font-size: var(--fs-xs); }
 .text-mono { font-family: var(--font-mono); }
 .mt-1 { margin-top: 4px; }
 .mt-2 { margin-top: 8px; }

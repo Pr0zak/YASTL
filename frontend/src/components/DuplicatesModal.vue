@@ -190,22 +190,22 @@ function prevPage() {
 
 <style scoped>
 .dup-loading { display: flex; justify-content: center; padding: 40px 0; }
-.dup-count { color: var(--text-muted); font-size: 0.85rem; margin: 0 0 12px; }
+.dup-count { color: var(--text-muted); font-size: var(--fs-sm); margin: 0 0 12px; }
 .dup-group { border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 12px; overflow: hidden; }
 .dup-group-head { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--bg-card); }
-.dup-hash { font-family: var(--font-mono); font-size: 0.78rem; color: var(--info); }
-.dup-badge { font-size: 0.78rem; padding: 2px 8px; border-radius: 999px; background: var(--warning-dim); color: var(--warning); }
+.dup-hash { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--info); }
+.dup-badge { font-size: var(--fs-xs); padding: 2px 8px; border-radius: 999px; background: var(--warning-dim); color: var(--warning); }
 .dup-copies { display: flex; flex-direction: column; }
 .dup-copy { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-top: 1px solid var(--border); }
 .dup-thumb { width: 48px; height: 48px; object-fit: contain; border-radius: var(--radius-sm); background: var(--bg-input); flex: none; }
 .dup-info { flex: 1; min-width: 0; }
-.dup-name { font-weight: 600; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dup-meta { font-size: 0.78rem; color: var(--text-muted); }
-.dup-path { font-size: 0.72rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.7; }
+.dup-name { font-weight: 600; font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dup-meta { font-size: var(--fs-xs); color: var(--text-muted); }
+.dup-path { font-size: var(--fs-xs); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.7; }
 .dup-keep { flex: none; min-height: 36px; }
-.dup-pager-text { font-size: 0.82rem; color: var(--text-muted); font-variant-numeric: tabular-nums; margin: 0 auto; }
+.dup-pager-text { font-size: var(--fs-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; margin: 0 auto; }
 .dup-mode-toggle { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; flex: none; }
-.dup-mode-btn { background: transparent; color: var(--text-secondary); padding: 0 14px; min-height: 36px; font-size: 0.82rem; font-weight: 500; }
+.dup-mode-btn { background: transparent; color: var(--text-secondary); padding: 0 14px; min-height: 36px; font-size: var(--fs-xs); font-weight: 500; }
 .dup-mode-btn + .dup-mode-btn { border-left: 1px solid var(--border); }
 .dup-mode-btn.active { background: var(--accent-dim); color: var(--accent-hover); }
 @media (max-width: 560px) {

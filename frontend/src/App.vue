@@ -2225,6 +2225,16 @@ function onKeydown(e) {
         } else if (selectionMode.value) {
             toggleSelectionMode();
         }
+    } else if ((e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(e.target))
+        || (e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey))) {
+        // "/" or Ctrl/Cmd+K jumps to search from anywhere in the library.
+        if (showSettings.value || showDetail.value || document.body.classList.contains('dialog-open')) return;
+        const input = document.querySelector('.search-container input');
+        if (input) {
+            e.preventDefault();
+            input.focus();
+            input.select();
+        }
     } else if (showDetail.value && !isTypingTarget(e.target)
         && !document.body.classList.contains('dialog-open')) {
         // Arrow keys page through the current result list without closing.
@@ -2886,6 +2896,7 @@ function editSmartCollection(col) {
          Settings Modal
          ============================================================ -->
     <SettingsModal
+        @restartApp="restartApp"
         :showSettings="showSettings"
         :libraries="libraries"
         :newLibName="newLibName"
@@ -2975,7 +2986,6 @@ function editSmartCollection(col) {
         :systemStatus="systemStatus"
         :printInventory="printInventory"
         @close="closeStats"
-        @restartApp="restartApp"
         @filter="onStatsFilter"
         @openModel="openModelFromStats"
     />

@@ -294,7 +294,7 @@ const emit = defineEmits([
                 <span class="footer-spacer"></span>
                 <button class="btn btn-secondary" @click="emit('close')">Cancel</button>
                 <button class="btn btn-primary" @click="onImport" :disabled="!canImport">
-                    <span v-html="ICONS.download"></span>
+                    <span v-html="ICONS.upload"></span>
                     {{ importRunning ? 'Importing…' : 'Import' }}
                 </button>
             </template>
@@ -314,16 +314,16 @@ const emit = defineEmits([
 .import-drop-icon { color: var(--accent-hover); display: flex; }
 .import-drop-icon :deep(svg) { width: 28px; height: 28px; }
 .import-drop-title { font-weight: 600; color: var(--text-primary); }
-.import-drop-hint { font-size: 0.75rem; color: var(--text-muted); letter-spacing: 0.03em; }
+.import-drop-hint { font-size: var(--fs-xs); color: var(--text-muted); letter-spacing: 0.03em; }
 .import-browse { background: none; color: var(--accent-hover); font-weight: 600; text-decoration: underline; padding: 0; font-size: inherit; }
 .import-file-list { list-style: none; display: flex; flex-direction: column; gap: 4px; max-height: 160px; overflow-y: auto; }
-.import-file-list li { display: flex; gap: 10px; font-size: 0.85rem; }
+.import-file-list li { display: flex; gap: 10px; font-size: var(--fs-sm); }
 .import-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .import-file-size { color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .import-file-actions { display: flex; gap: 6px; margin-top: 6px; }
-.import-or { display: flex; align-items: center; gap: 10px; margin: 14px 0 8px; color: var(--text-muted); font-size: 0.78rem; }
+.import-or { display: flex; align-items: center; gap: 10px; margin: 14px 0 8px; color: var(--text-muted); font-size: var(--fs-xs); }
 .import-or::before, .import-or::after { content: ''; flex: 1; height: 1px; background: var(--border); }
-.import-status-line { display: flex; align-items: center; gap: 8px; padding: 10px 0; font-size: 0.85rem; color: var(--text-muted); }
+.import-status-line { display: flex; align-items: center; gap: 8px; padding: 10px 0; font-size: var(--fs-sm); color: var(--text-muted); }
 .import-preview-card { margin-top: 12px; display: flex; flex-direction: column; gap: 4px; }
 .import-preview-title { font-weight: 600; }
 .import-site { text-transform: capitalize; }
@@ -331,7 +331,7 @@ const emit = defineEmits([
 .import-details { margin-top: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
 .import-details-toggle {
     width: 100%; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px;
-    background: none; color: var(--text-primary); font-size: 0.85rem; font-weight: 500; text-align: left;
+    background: none; color: var(--text-primary); font-size: var(--fs-sm); font-weight: 500; text-align: left;
 }
 .import-details-body { padding: 0 12px 12px; }
 .tag-suggestions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
@@ -341,7 +341,7 @@ const emit = defineEmits([
 .import-progress { margin-top: 14px; display: flex; flex-direction: column; gap: 4px; }
 .import-current { opacity: 0.7; word-break: break-all; }
 .import-ok { color: var(--success); }
-.import-dest { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 0.85rem; flex-wrap: wrap; }
+.import-dest { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-sm); flex-wrap: wrap; }
 .import-dest-btn {
     display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px; max-width: 240px;
     background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border); border-radius: 99px;

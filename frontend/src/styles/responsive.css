@@ -161,7 +161,7 @@
     .close-btn {
         width: 40px;
         height: 40px;
-        font-size: 22px;
+        font-size: var(--fs-xl);
     }
 
     /* Hide download label text on mobile, keep icon */
@@ -176,7 +176,7 @@
     /* Search clear button bigger */
     .search-container .search-clear {
         padding: 8px;
-        font-size: 20px;
+        font-size: var(--fs-xl);
     }
 
     /* Toasts drop in under the top bars on a phone, where the bottom edge
@@ -273,7 +273,7 @@
     }
 
     .detail-header .detail-title {
-        font-size: 1rem;
+        font-size: var(--fs-md);
     }
 
     #viewer-container {
@@ -298,7 +298,7 @@
 
     /* Library items: ensure path text wraps */
     .library-path {
-        font-size: 0.7rem;
+        font-size: var(--fs-xs);
     }
 
 }

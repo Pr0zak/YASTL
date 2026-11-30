@@ -172,7 +172,9 @@ function contextColor(crumb) {
 const countText = computed(() => {
     const n = props.total.toLocaleString();
     if (props.totalFiles && props.totalFiles !== props.total) {
-        return `${n} items · ${props.totalFiles.toLocaleString()} files`;
+        // A "model" is a card in the grid; a file is a file. A zip holding
+        // several models is one card, so there can be more files than models.
+        return `${n} model${props.total === 1 ? '' : 's'} · ${props.totalFiles.toLocaleString()} files`;
     }
     return `${n} model${props.total === 1 ? '' : 's'}`;
 });

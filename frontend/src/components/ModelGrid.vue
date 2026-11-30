@@ -177,7 +177,7 @@ function onTileKey(model, idx, e) {
             <span v-if="!isZipGroup(model) && model.print_count > 0" class="tile-badge tile-badge-printed"
                   :class="{ 'tile-badge-second': model.plate_count > 1 }"
                   :title="'Printed ' + model.print_count + ' time' + (model.print_count === 1 ? '' : 's')">
-                <span v-html="ICONS.check"></span>{{ model.print_count > 1 ? model.print_count : '' }}
+                <span v-html="ICONS.printed"></span>{{ model.print_count > 1 ? model.print_count : '' }}
             </span>
 
             <button v-if="!selectionMode && !isZipGroup(model)" type="button" class="tile-fav" :class="{ active: model.is_favorite }"

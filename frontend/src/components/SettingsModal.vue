@@ -63,6 +63,7 @@ const stepsOpen = computed(() => showConnectSteps.value || !props.connect?.token
 
 const emit = defineEmits([
     'close',
+    'restartApp',
     'update:newLibName',
     'update:newLibPath',
     'addLibrary',
@@ -241,7 +242,7 @@ function timeAgo(dateStr) {
                                 <div class="library-name">{{ lib.name }}</div>
                                 <div class="library-path">{{ lib.path }}</div>
                                 <div class="library-meta">
-                                    {{ lib.model_count ?? 0 }} models
+                                    {{ (lib.model_count ?? 0).toLocaleString() }} files
                                     <span style="opacity:0.5;margin:0 4px">&middot;</span>
                                     {{ timeAgo(lib.last_scanned_at) }}
                                 </div>
@@ -569,6 +570,12 @@ function timeAgo(dateStr) {
                             Previews: {{ previewProgress.completed }} / {{ previewProgress.total }} large models &middot; {{ previewProgress.generated }} built
                         </span>
                     </div>
+
+                    <div class="settings-section-desc" style="margin-top:20px">Service</div>
+                    <div class="settings-hint">Restart YASTL if it stops responding or after changing its files by hand. Scans and jobs in progress stop.</div>
+                    <button type="button" class="btn btn-secondary" style="margin-top:8px" @click="emit('restartApp')">
+                        <span v-html="ICONS.refresh"></span> Restart service
+                    </button>
                 </div>
 
                 <!-- ========== 5. AI (optional, bring your own key) ========== -->
@@ -901,7 +908,7 @@ function timeAgo(dateStr) {
                             <div class="import-cred-list">
                                 <div class="import-cred-item" v-for="site in ['thingiverse', 'makerworld', 'printables', 'myminifactory', 'cults3d', 'thangs']" :key="site">
                                     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-                                        <span style="font-weight:600;text-transform:capitalize;font-size:0.85rem">{{ site }}</span>
+                                        <span style="font-weight:600;text-transform:capitalize;font-size:var(--fs-sm)">{{ site }}</span>
                                         <button v-if="importCredentials[site]" class="btn btn-sm btn-ghost text-danger"
                                                 @click="emit('deleteImportCredential', site)">Remove</button>
                                     </div>
