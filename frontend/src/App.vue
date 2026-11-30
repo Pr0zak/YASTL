@@ -1680,6 +1680,7 @@ function setZipFilter(zipPathValue) {
     filters.format = '';
     filters.tags = [];
     filters.categories = [];
+    filters.categoryIds = [];
     filters.library_id = null;
     filters.collection = null;
     filters.favoritesOnly = false;
@@ -1729,6 +1730,7 @@ function removeBreadcrumb(crumb) {
             filters.format = '';
             filters.tags = [];
             filters.categories = [];
+            filters.categoryIds = [];
             filters.library_id = null;
             filters.favoritesOnly = false;
             filters.duplicatesOnly = false;
@@ -1884,6 +1886,7 @@ function setCollectionFilter(collectionId) {
             filters.format = '';
             filters.tags = [];
             filters.categories = [];
+            filters.categoryIds = [];
             filters.library_id = null;
             filters.favoritesOnly = false;
             filters.duplicatesOnly = false;
@@ -1900,6 +1903,7 @@ function setCollectionFilter(collectionId) {
             filters.tags = rules.tags ? [...rules.tags] : [];
             filters.tagMatch = rules.tagMatch || 'and';
             filters.categories = rules.categories ? [...rules.categories] : [];
+            filters.categoryIds = rules.category_ids ? [...rules.category_ids] : [];
             filters.library_id = rules.library_id || null;
             filters.favoritesOnly = rules.favoritesOnly || false;
             filters.duplicatesOnly = rules.duplicatesOnly || false;
@@ -1931,6 +1935,7 @@ async function saveCurrentSearch() {
                 tags: filters.tags,
                 tagMatch: filters.tagMatch,
                 categories: filters.categories,
+                categoryIds: filters.categoryIds,
                 favoritesOnly: filters.favoritesOnly,
                 duplicatesOnly: filters.duplicatesOnly,
                 library_id: filters.library_id,
@@ -1955,6 +1960,7 @@ function applySavedSearch(search) {
     filters.tags = f.tags || [];
     filters.tagMatch = f.tagMatch || 'and';
     filters.categories = f.categories || [];
+    filters.categoryIds = f.categoryIds || [];
     filters.favoritesOnly = f.favoritesOnly || false;
     filters.duplicatesOnly = f.duplicatesOnly || false;
     filters.library_id = f.library_id ?? null;
@@ -2212,6 +2218,11 @@ const detailNavPosition = computed(() => {
 // Search, filters, and the open model serialize to the query string so
 // filtered views are shareable and the back button works.
 
+function parseIdList(raw) {
+    if (!raw) return [];
+    return String(raw).split(',').map((v) => parseInt(v, 10)).filter((n) => Number.isInteger(n));
+}
+
 function stateToParams() {
     const p = new URLSearchParams();
     const q = searchQuery.value.trim();
@@ -2219,6 +2230,7 @@ function stateToParams() {
     if (filters.format) p.set('format', filters.format);
     if (filters.tags.length) p.set('tags', filters.tags.join(','));
     if (filters.tagMatch !== 'and') p.set('tag_match', filters.tagMatch);
+    if (filters.categoryIds.length) p.set('category_ids', filters.categoryIds.join(','));
     if (filters.categories.length) p.set('categories', filters.categories.join(','));
     if (filters.library_id) p.set('library', String(filters.library_id));
     if (filters.collection) p.set('collection', String(filters.collection));
@@ -2251,6 +2263,7 @@ function applyUrlState() {
     filters.tags = p.get('tags') ? p.get('tags').split(',') : [];
     filters.tagMatch = p.get('tag_match') || 'and';
     filters.categories = p.get('categories') ? p.get('categories').split(',') : [];
+    filters.categoryIds = parseIdList(p.get('category_ids'));
     filters.library_id = p.get('library') ? parseInt(p.get('library')) : null;
     filters.collection = p.get('collection') ? parseInt(p.get('collection')) : null;
     filters.favoritesOnly = p.get('favorites') === '1';
@@ -2316,6 +2329,7 @@ function createCollectionFromCurrentView() {
     r.tags = [...filters.tags];
     r.tagMatch = filters.tagMatch || 'and';
     r.categories = [...filters.categories];
+    r.category_ids = [...filters.categoryIds];
     r.library_id = filters.library_id || null;
     r.favoritesOnly = filters.favoritesOnly || false;
     r.duplicatesOnly = filters.duplicatesOnly || false;
@@ -2336,14 +2350,18 @@ function removeSmartRuleTag(tag) {
     const idx = smartCollectionForm.rules.tags.indexOf(tag);
     if (idx >= 0) smartCollectionForm.rules.tags.splice(idx, 1);
 }
-function addSmartRuleCategory(cat) {
-    if (!smartCollectionForm.rules.categories.includes(cat)) {
-        smartCollectionForm.rules.categories.push(cat);
+// Numbers are category ids; strings are legacy name rules from older collections.
+function addSmartRuleCategory(id) {
+    if (!smartCollectionForm.rules.category_ids.includes(id)) {
+        smartCollectionForm.rules.category_ids.push(id);
     }
 }
 function removeSmartRuleCategory(cat) {
-    const idx = smartCollectionForm.rules.categories.indexOf(cat);
-    if (idx >= 0) smartCollectionForm.rules.categories.splice(idx, 1);
+    const list = typeof cat === 'number'
+        ? smartCollectionForm.rules.category_ids
+        : smartCollectionForm.rules.categories;
+    const idx = list.indexOf(cat);
+    if (idx >= 0) list.splice(idx, 1);
 }
 async function applyPrintResult(data) {
     if (!selectedModel.value) return;

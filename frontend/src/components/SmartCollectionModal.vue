@@ -46,6 +46,10 @@ const flatCategories = computed(() => {
     function walk(cats, depth = 0) {
         for (const cat of cats) {
             result.push({ ...cat, depth });
+
+function categoryName(id) {
+    return flatCategories.value.find((c) => c.id === id)?.name || 'Category ' + id;
+}
             if (cat.children && cat.children.length) {
                 walk(cat.children, depth + 1);
             }
@@ -72,6 +76,7 @@ function onAddTag(tagName) {
 function hasActiveRules() {
     const r = props.form.rules;
     return r.format || (r.tags && r.tags.length) || (r.categories && r.categories.length) ||
+        (r.category_ids && r.category_ids.length) ||
         r.library_id || r.favoritesOnly || r.duplicatesOnly || r.sizeMin || r.sizeMax || r.dateRange;
 }
 
@@ -212,16 +217,20 @@ function toggleRules() {
                     <div class="form-row">
                         <label class="form-label" for="rule-category">Categories (any match)</label>
                         <div class="smart-rule-tags">
+                            <span v-for="id in (form.rules.category_ids || [])" :key="'id' + id" class="tag-chip">
+                                {{ categoryName(id) }}
+                                <button type="button" class="tag-remove" :aria-label="'Remove ' + categoryName(id)" @click="emit('removeRuleCategory', id)">&times;</button>
+                            </span>
                             <span v-for="cat in form.rules.categories" :key="cat" class="tag-chip">
                                 {{ cat }}
                                 <button type="button" class="tag-remove" :aria-label="'Remove ' + cat" @click="emit('removeRuleCategory', cat)">&times;</button>
                             </span>
                         </div>
                         <select id="rule-category" class="form-input"
-                                @change="$event.target.value && emit('addRuleCategory', $event.target.value); $event.target.value = ''">
+                                @change="$event.target.value && emit('addRuleCategory', Number($event.target.value)); $event.target.value = ''">
                             <option value="">Add category…</option>
-                            <option v-for="cat in flatCategories" :key="cat.id" :value="cat.name"
-                                    :disabled="form.rules.categories.includes(cat.name)">
+                            <option v-for="cat in flatCategories" :key="cat.id" :value="cat.id"
+                                    :disabled="(form.rules.category_ids || []).includes(cat.id)">
                                 {{ '\u00A0'.repeat(cat.depth * 2) }}{{ cat.name }}
                             </option>
                         </select>
