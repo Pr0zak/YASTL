@@ -38,7 +38,8 @@ async def list_tags(request: Request):
 
         cursor = await db.execute(
             """
-            SELECT t.id, t.name, COUNT(mt.model_id) as model_count
+            SELECT t.id, t.name, COUNT(mt.model_id) as model_count,
+                   SUM(CASE WHEN mt.source = 'manual' THEN 1 ELSE 0 END) as manual_count
             FROM tags t
             LEFT JOIN model_tags mt ON mt.tag_id = t.id
             GROUP BY t.id, t.name

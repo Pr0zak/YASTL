@@ -1442,7 +1442,6 @@ export function useViewer() {
 
         const sw = width * modelScaleFactor;
         const sd = depth * modelScaleFactor;
-        const sh = height * modelScaleFactor;
 
         // Center bed on model's XZ center
         const modelBox = new THREE.Box3().setFromObject(currentModel);
@@ -1492,26 +1491,6 @@ export function useViewer() {
             ring.position.y = 0.002;
             bedGroup.add(ring);
 
-            // Volume cylinder wireframe (top ring + vertical lines)
-            const topRingPoints = [];
-            for (let i = 0; i <= 64; i++) {
-                const angle = (i / 64) * Math.PI * 2;
-                topRingPoints.push(new THREE.Vector3(Math.cos(angle) * radius, sh, Math.sin(angle) * radius));
-            }
-            const topRingGeo = new THREE.BufferGeometry().setFromPoints(topRingPoints);
-            bedGroup.add(new THREE.Line(topRingGeo, edgeMat));
-
-            // Vertical lines (4 cardinal directions)
-            for (let i = 0; i < 4; i++) {
-                const angle = (i / 4) * Math.PI * 2;
-                const x = Math.cos(angle) * radius;
-                const z = Math.sin(angle) * radius;
-                const lineGeo = new THREE.BufferGeometry().setFromPoints([
-                    new THREE.Vector3(x, 0, z),
-                    new THREE.Vector3(x, sh, z),
-                ]);
-                bedGroup.add(new THREE.Line(lineGeo, edgeMat));
-            }
         } else {
             // Rectangular bed
             const halfW = sw / 2;
@@ -1532,8 +1511,7 @@ export function useViewer() {
                 [-halfW, 0, -halfD], [halfW, 0, -halfD],
                 [halfW, 0, halfD], [-halfW, 0, halfD],
             ];
-            const topCorners = corners.map(([x, , z]) => [x, sh, z]);
-
+            
             // Bottom edges
             for (let i = 0; i < 4; i++) {
                 const a = corners[i];
@@ -1543,25 +1521,9 @@ export function useViewer() {
                 ]);
                 bedGroup.add(new THREE.Line(geo, edgeMat));
             }
-
-            // Top edges
-            for (let i = 0; i < 4; i++) {
-                const a = topCorners[i];
-                const b = topCorners[(i + 1) % 4];
-                const geo = new THREE.BufferGeometry().setFromPoints([
-                    new THREE.Vector3(...a), new THREE.Vector3(...b),
-                ]);
-                bedGroup.add(new THREE.Line(geo, edgeMat));
-            }
-
-            // Vertical edges
-            for (let i = 0; i < 4; i++) {
-                const geo = new THREE.BufferGeometry().setFromPoints([
-                    new THREE.Vector3(...corners[i]),
-                    new THREE.Vector3(...topCorners[i]),
-                ]);
-                bedGroup.add(new THREE.Line(geo, edgeMat));
-            }
+            // Only the footprint is drawn. The full build-volume box put
+            // tall vertical lines through the model and the view; height
+            // still counts towards "fits", which the panel reports.
         }
 
         scene.add(bedGroup);

@@ -466,6 +466,13 @@
     margin-top: 4px;
 }
 
+.facet-group {
+    padding: 12px 14px 4px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
 .facet-item {
     display: flex;
     align-items: center;

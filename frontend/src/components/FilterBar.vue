@@ -83,10 +83,23 @@ const flatCategories = computed(() => {
     walk(props.allCategories, 0, '');
     return out;
 });
+// Structural tags the scanner adds to everything of a kind ("zip", and the
+// size classes) crowd the top of the list without narrowing much; they stay
+// out of the browse list but still appear when searched for.
+const QUIET_TAGS = new Set(['zip', 'tiny', 'small', 'medium', 'large']);
 const tagItems = computed(() =>
     [...props.allTags]
-        .sort((a, b) => (b.model_count || 0) - (a.model_count || 0))
-        .map((t) => ({ id: t.name, name: t.name, count: t.model_count }))
+        .map((t) => ({
+            id: t.name,
+            name: t.name,
+            count: t.model_count,
+            // A tag anyone added by hand is "yours"; one only the auto- or
+            // AI-tagger applied is automatic.
+            group: (t.manual_count || 0) > 0 ? 'Your tags' : 'Automatic',
+            quiet: QUIET_TAGS.has(String(t.name).toLowerCase()),
+        }))
+        .sort((a, b) => (a.group === b.group ? 0 : a.group === 'Your tags' ? -1 : 1)
+            || (b.count || 0) - (a.count || 0))
 );
 const formatItems = computed(() =>
     props.formatCounts.map((f) => ({
