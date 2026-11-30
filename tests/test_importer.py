@@ -450,7 +450,8 @@ class TestProcessImportedFile:
         assert result == 42
         # Verify DB insert was called
         assert mock_db.execute.call_count >= 2  # SELECT + INSERT at minimum
-        mock_db.commit.assert_called_once()
+        # Once for the row, once for the thumbnail rendered after it.
+        assert mock_db.commit.call_count == 2
 
     async def test_process_duplicate_file(self, stl_file, tmp_path):
         """Duplicate file (already in DB) should return None."""

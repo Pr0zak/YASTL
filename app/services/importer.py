@@ -141,26 +141,6 @@ async def process_imported_file(
         )
         model_id = cursor.lastrowid
 
-        # Generate thumbnail (CPU-bound)
-        from app.config import settings as app_settings
-        thumb_path = str(app_settings.MODEL_LIBRARY_THUMBNAIL_PATH)
-        thumb_mode = await get_setting("thumbnail_mode", "solid")
-        thumb_quality = await get_setting("thumbnail_quality", "fast")
-        thumb_filename: str | None = await run_cpu_job(
-            thumbnail.generate_thumbnail,
-            file_path_str,
-            thumb_path,
-            model_id,
-            thumb_mode,
-            thumb_quality,
-        )
-
-        if thumb_filename is not None:
-            await db.execute(
-                "UPDATE models SET thumbnail_path = ?, thumbnail_mode = ?, thumbnail_quality = ?, thumbnail_generated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                (thumb_filename, thumb_mode, thumb_quality, model_id),
-            )
-
         # Auto-add scraped tags
         if scraped_tags:
             for tag_name in scraped_tags:
@@ -215,7 +195,34 @@ async def process_imported_file(
 
         # Update FTS index
         await update_fts_for_model(db, model_id)
+        # Commit before the thumbnail job: an open write transaction held
+        # across a worker job locks every other writer out of the database.
         await db.commit()
+
+        # Generate thumbnail (CPU-bound)
+        from app.config import settings as app_settings
+        thumb_path = str(app_settings.MODEL_LIBRARY_THUMBNAIL_PATH)
+        thumb_mode = await get_setting("thumbnail_mode", "solid")
+        thumb_quality = await get_setting("thumbnail_quality", "fast")
+        try:
+            thumb_filename: str | None = await run_cpu_job(
+                thumbnail.generate_thumbnail,
+                file_path_str,
+                thumb_path,
+                model_id,
+                thumb_mode,
+                thumb_quality,
+            )
+        except Exception as e:  # noqa: BLE001 - the model is imported; only the picture failed
+            logger.warning("Thumbnail failed for imported model %d: %s", model_id, e)
+            thumb_filename = None
+
+        if thumb_filename is not None:
+            await db.execute(
+                "UPDATE models SET thumbnail_path = ?, thumbnail_mode = ?, thumbnail_quality = ?, thumbnail_generated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (thumb_filename, thumb_mode, thumb_quality, model_id),
+            )
+            await db.commit()
 
     logger.info("Imported model id=%d  %s", model_id, file_path_str)
     return model_id

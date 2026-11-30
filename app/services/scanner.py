@@ -24,6 +24,14 @@ from app.services.tagger import suggest_tags
 from app.database import get_setting, update_fts_for_model
 from app.workers import get_pool, log_memory, tick_job, maybe_recycle, recover_pool
 
+def _temp_thumb_token() -> str:
+    """A unique stand-in for the model id while a thumbnail renders before
+    the row exists. Thumbnails are written as ``{token}.png``."""
+    import uuid
+
+    return f"tmp-{uuid.uuid4().hex}"
+
+
 logger = logging.getLogger(__name__)
 
 # Files larger than this are skipped during scanning to prevent OOM.
@@ -188,6 +196,8 @@ class Scanner:
             logger.warning("No libraries configured -- nothing to scan.")
             self.is_scanning = False
             return stats
+
+        self._sweep_temp_thumbnails()
 
         mode_label = "update-only scan" if update_only else "full scan"
         logger.info("Starting %s of %d libraries", mode_label, len(libraries))
@@ -848,81 +858,67 @@ class Scanner:
         source_url = folder_meta.get("source_url")
         license_val = folder_meta.get("license")
 
-        # INSERT with basic fields (no trimesh metadata yet -- we need model_id)
-        cursor = await db.execute(
-            """
-            INSERT INTO models (
-                name, description, file_path, file_format, file_size,
-                file_hash, library_id, source_url, license
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                name,
-                description,
-                file_path_str,
-                file_format,
-                file_size,
-                file_hash,
-                library_id,
-                source_url,
-                license_val,
-            ),
-        )
-        model_id = cursor.lastrowid
-
-        # Try extracting embedded 3MF thumbnail (no trimesh -- zipfile + PIL)
+        # All worker jobs run before the first write. An INSERT followed by a
+        # job held SQLite's write lock for the whole job (minutes for a big
+        # mesh), so every other write in the app -- a favourite, a tag --
+        # failed with "database is locked" once its busy timeout ran out. The
+        # thumbnail is rendered under a temporary name and renamed to the
+        # model id once the row exists.
         thumb_mode = await get_setting("thumbnail_mode", "solid")
         thumb_quality = await get_setting("thumbnail_quality", "fast")
         skip_thumbnail = False
+        extracted_thumb: str | None = None
+        plate_info: dict | None = None
+        token = _temp_thumb_token()
 
-        if file_format.upper() == "3MF":
-            # Multi-plate Bambu/Orca detection (cheap zip peek, no trimesh).
-            try:
-                from app.services.threemf_plates import inspect_3mf
-                info = await loop.run_in_executor(None, inspect_3mf, file_path_str)
-                if info["kind"] == "bambu_project":
-                    await db.execute(
-                        "UPDATE models SET plate_count = ?, plate_meta = ? WHERE id = ?",
-                        (info["plate_count"], json.dumps(info["plates"]), model_id),
-                    )
-            except Exception:  # noqa: BLE001 — plate detection is best-effort
-                pass
-            extracted_thumb = await loop.run_in_executor(
+        try:
+            if file_format.upper() == "3MF":
+                # Multi-plate Bambu/Orca detection (cheap zip peek, no trimesh).
+                try:
+                    from app.services.threemf_plates import inspect_3mf
+                    info = await loop.run_in_executor(None, inspect_3mf, file_path_str)
+                    if info["kind"] == "bambu_project":
+                        plate_info = info
+                except Exception:  # noqa: BLE001 — plate detection is best-effort
+                    pass
+                extracted_thumb = await loop.run_in_executor(
+                    get_pool(),
+                    thumbnail.extract_3mf_thumbnail,
+                    file_path_str,
+                    self.thumbnail_path,
+                    token,
+                )
+                tick_job()
+                if extracted_thumb is not None:
+                    skip_thumbnail = True
+
+            # Single trimesh.load() for both metadata extraction + thumbnail
+            t0 = time.monotonic()
+            result: dict = await loop.run_in_executor(
                 get_pool(),
-                thumbnail.extract_3mf_thumbnail,
+                processor.process_and_thumbnail,
                 file_path_str,
                 self.thumbnail_path,
-                model_id,
+                token,
+                thumb_mode,
+                thumb_quality,
+                skip_thumbnail,
             )
             tick_job()
-            if extracted_thumb is not None:
-                skip_thumbnail = True
-                # We'll update the thumbnail path after the combined call
-
-        # Single trimesh.load() for both metadata extraction + thumbnail
-        t0 = time.monotonic()
-        result: dict = await loop.run_in_executor(
-            get_pool(),
-            processor.process_and_thumbnail,
-            file_path_str,
-            self.thumbnail_path,
-            model_id,
-            thumb_mode,
-            thumb_quality,
-            skip_thumbnail,
-        )
-        tick_job()
-        elapsed = time.monotonic() - t0
-        if elapsed > 10:
-            logger.warning(
-                "Slow processing: model %d took %.1fs  %s", model_id, elapsed, file_path_str
-            )
-            log_memory(f"slow_scan_model_{model_id}")
-            # Force recycle after slow models to shed accumulated memory
-            from app.workers import recycle_pool
-            recycle_pool()
-        else:
-            maybe_recycle()
+            elapsed = time.monotonic() - t0
+            if elapsed > 10:
+                logger.warning(
+                    "Slow processing: %.1fs  %s", elapsed, file_path_str
+                )
+                log_memory("slow_scan_model")
+                # Force recycle after slow models to shed accumulated memory
+                from app.workers import recycle_pool
+                recycle_pool()
+            else:
+                maybe_recycle()
+        except BaseException:
+            self._discard_temp_thumbnail(token)
+            raise
 
         metadata = result["metadata"]
         thumb_filename = result["thumbnail_filename"]
@@ -930,36 +926,47 @@ class Scanner:
         if skip_thumbnail and extracted_thumb is not None:
             thumb_filename = extracted_thumb
 
-        # UPDATE model row with trimesh-derived metadata + thumbnail
-        await db.execute(
+        # The watcher may have indexed the same file while the worker ran.
+        cursor = await db.execute(
+            "SELECT id FROM models WHERE file_path = ?", (file_path_str,)
+        )
+        if await cursor.fetchone() is not None:
+            self._discard_temp_thumbnail(token)
+            return "skipped"
+
+        cursor = await db.execute(
             """
-            UPDATE models SET
-                file_size = COALESCE(?, file_size),
-                vertex_count = ?,
-                face_count = ?,
-                dimensions_x = ?,
-                dimensions_y = ?,
-                dimensions_z = ?,
-                thumbnail_path = ?,
-                thumbnail_mode = ?,
-                thumbnail_quality = ?,
-                thumbnail_generated_at = CASE WHEN ? IS NOT NULL THEN CURRENT_TIMESTAMP ELSE thumbnail_generated_at END,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE id = ?
+            INSERT INTO models (
+                name, description, file_path, file_format, file_size,
+                file_hash, library_id, source_url, license,
+                vertex_count, face_count,
+                dimensions_x, dimensions_y, dimensions_z,
+                plate_count, plate_meta
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                metadata.get("file_size"),
+                name,
+                description,
+                file_path_str,
+                file_format,
+                metadata.get("file_size") or file_size,
+                file_hash,
+                library_id,
+                source_url,
+                license_val,
                 metadata.get("vertex_count"),
                 metadata.get("face_count"),
                 metadata.get("dimensions_x"),
                 metadata.get("dimensions_y"),
                 metadata.get("dimensions_z"),
-                thumb_filename,
-                thumb_mode,
-                thumb_quality,
-                thumb_filename,
-                model_id,
+                plate_info["plate_count"] if plate_info else None,
+                json.dumps(plate_info["plates"]) if plate_info else None,
             ),
+        )
+        model_id = cursor.lastrowid
+        await self._store_thumbnail(
+            db, model_id, self._adopt_thumbnail(thumb_filename, model_id),
+            thumb_mode, thumb_quality,
         )
 
         # Apply tags from folder metadata
@@ -1103,61 +1110,42 @@ class Scanner:
                 source_url = zip_meta.get("source_url")
                 license_val = zip_meta.get("license")
 
-            # INSERT with basic fields (no trimesh metadata yet -- we need model_id)
-            cursor = await db.execute(
-                """
-                INSERT INTO models (
-                    name, description, file_path, file_format, file_size,
-                    file_hash, library_id, zip_path, zip_entry, source_url, license
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    name,
-                    description,
-                    synthetic_path,
-                    file_format,
-                    file_size,
-                    file_hash,
-                    library_id,
-                    zip_path_str,
-                    entry_name,
-                    source_url,
-                    license_val,
-                ),
-            )
-            model_id = cursor.lastrowid
-
-            # Try extracting embedded 3MF thumbnail (no trimesh -- zipfile + PIL)
+            # Worker jobs first, then one short write (see _process_file).
             thumb_mode = await get_setting("thumbnail_mode", "solid")
             thumb_quality = await get_setting("thumbnail_quality", "fast")
             skip_thumbnail = False
             extracted_thumb: str | None = None
+            token = _temp_thumb_token()
 
-            if file_format.upper() == "3MF":
-                extracted_thumb = await loop.run_in_executor(
+            try:
+                if file_format.upper() == "3MF":
+                    extracted_thumb = await loop.run_in_executor(
+                        get_pool(),
+                        thumbnail.extract_3mf_thumbnail,
+                        tmp_path_str,
+                        self.thumbnail_path,
+                        token,
+                    )
+                    tick_job()
+                    if extracted_thumb is not None:
+                        skip_thumbnail = True
+
+                # Single trimesh.load() for both metadata extraction + thumbnail
+                result: dict = await loop.run_in_executor(
                     get_pool(),
-                    thumbnail.extract_3mf_thumbnail,
+                    processor.process_and_thumbnail,
                     tmp_path_str,
                     self.thumbnail_path,
-                    model_id,
+                    token,
+                    thumb_mode,
+                    thumb_quality,
+                    skip_thumbnail,
                 )
                 tick_job()
-                if extracted_thumb is not None:
-                    skip_thumbnail = True
-
-            # Single trimesh.load() for both metadata extraction + thumbnail
-            result: dict = await loop.run_in_executor(
-                get_pool(),
-                processor.process_and_thumbnail,
-                tmp_path_str,
-                self.thumbnail_path,
-                model_id,
-                thumb_mode,
-                thumb_quality,
-                skip_thumbnail,
-            )
-            tick_job()
-            maybe_recycle()
+                maybe_recycle()
+            except BaseException:
+                self._discard_temp_thumbnail(token)
+                raise
 
             metadata = result["metadata"]
             thumb_filename = result["thumbnail_filename"]
@@ -1165,36 +1153,46 @@ class Scanner:
             if skip_thumbnail and extracted_thumb is not None:
                 thumb_filename = extracted_thumb
 
-            # UPDATE model row with trimesh-derived metadata + thumbnail
-            await db.execute(
+            # The watcher may have indexed the same entry while the worker ran.
+            cursor = await db.execute(
+                "SELECT id FROM models WHERE file_path = ?", (synthetic_path,)
+            )
+            if await cursor.fetchone() is not None:
+                self._discard_temp_thumbnail(token)
+                return "skipped"
+
+            cursor = await db.execute(
                 """
-                UPDATE models SET
-                    file_size = COALESCE(?, file_size),
-                    vertex_count = ?,
-                    face_count = ?,
-                    dimensions_x = ?,
-                    dimensions_y = ?,
-                    dimensions_z = ?,
-                    thumbnail_path = ?,
-                    thumbnail_mode = ?,
-                    thumbnail_quality = ?,
-                    thumbnail_generated_at = CASE WHEN ? IS NOT NULL THEN CURRENT_TIMESTAMP ELSE thumbnail_generated_at END,
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE id = ?
+                INSERT INTO models (
+                    name, description, file_path, file_format, file_size,
+                    file_hash, library_id, zip_path, zip_entry, source_url, license,
+                    vertex_count, face_count,
+                    dimensions_x, dimensions_y, dimensions_z
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    metadata.get("file_size"),
+                    name,
+                    description,
+                    synthetic_path,
+                    file_format,
+                    metadata.get("file_size") or file_size,
+                    file_hash,
+                    library_id,
+                    zip_path_str,
+                    entry_name,
+                    source_url,
+                    license_val,
                     metadata.get("vertex_count"),
                     metadata.get("face_count"),
                     metadata.get("dimensions_x"),
                     metadata.get("dimensions_y"),
                     metadata.get("dimensions_z"),
-                    thumb_filename,
-                    thumb_mode,
-                    thumb_quality,
-                    thumb_filename,
-                    model_id,
                 ),
+            )
+            model_id = cursor.lastrowid
+            await self._store_thumbnail(
+                db, model_id, self._adopt_thumbnail(thumb_filename, model_id),
+                thumb_mode, thumb_quality,
             )
 
             # Tag as zip-sourced model
@@ -1280,6 +1278,69 @@ class Scanner:
         error_collection_cache[cache_key] = cid
         logger.info("Created 'Failed to Process' collection (id=%d)", cid)
         return cid
+
+    def _sweep_temp_thumbnails(self) -> None:
+        """Delete temporary thumbnails left by jobs that timed out or crashed.
+
+        A timed-out job keeps running in the worker until it is killed, so it
+        can still write its ``tmp-*.png`` after the scanner gave up on it.
+        Only files older than two job timeouts are removed, which leaves any
+        job that is still legitimately running alone.
+        """
+        cutoff = time.time() - 2 * FILE_TIMEOUT_SECONDS
+        try:
+            names = os.listdir(self.thumbnail_path)
+        except OSError:
+            return
+        for name in names:
+            if not (name.startswith("tmp-") and name.endswith(".png")):
+                continue
+            path = os.path.join(self.thumbnail_path, name)
+            try:
+                if os.path.getmtime(path) < cutoff:
+                    os.remove(path)
+            except OSError:
+                pass
+
+    def _discard_temp_thumbnail(self, token: str) -> None:
+        """Remove a thumbnail rendered under a temporary name."""
+        try:
+            os.remove(os.path.join(self.thumbnail_path, f"{token}.png"))
+        except OSError:
+            pass
+
+    def _adopt_thumbnail(self, thumb_filename: str | None, model_id: int) -> str | None:
+        """Rename a temporarily named thumbnail to ``{model_id}.png``."""
+        if not thumb_filename:
+            return None
+        final = f"{model_id}.png"
+        try:
+            os.replace(
+                os.path.join(self.thumbnail_path, thumb_filename),
+                os.path.join(self.thumbnail_path, final),
+            )
+        except OSError as e:
+            logger.warning("Could not rename thumbnail %s: %s", thumb_filename, e)
+            return None
+        return final
+
+    async def _store_thumbnail(
+        self,
+        db: aiosqlite.Connection,
+        model_id: int,
+        thumb_filename: str | None,
+        thumb_mode: str,
+        thumb_quality: str,
+    ) -> None:
+        """Record a freshly rendered thumbnail on the model row."""
+        if not thumb_filename:
+            return
+        await db.execute(
+            "UPDATE models SET thumbnail_path = ?, thumbnail_mode = ?, "
+            "thumbnail_quality = ?, thumbnail_generated_at = CURRENT_TIMESTAMP "
+            "WHERE id = ?",
+            (thumb_filename, thumb_mode, thumb_quality, model_id),
+        )
 
     async def _insert_error_model(
         self,

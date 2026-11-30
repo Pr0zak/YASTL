@@ -1,6 +1,7 @@
 """Tests for app.services.scanner move detection and missing file tracking."""
 
 import shutil
+from pathlib import Path
 
 import aiosqlite
 import pytest
@@ -438,3 +439,53 @@ async def test_scan_exception_clears_is_scanning(scanner_env, monkeypatch):
     with pytest.raises(RuntimeError):
         await scanner.scan()
     assert scanner.is_scanning is False
+
+
+@pytest.mark.asyncio
+async def test_scan_holds_no_write_lock_during_worker_jobs(scanner_env, monkeypatch):
+    """While the worker renders a model, other connections can still write."""
+    import asyncio
+    import threading
+
+    from app.services import processor
+
+    scanner, db_path, library_dir, _lib_id = scanner_env
+    _create_test_stl(library_dir / "cube.stl")
+
+    started = threading.Event()
+    release = threading.Event()
+    real = processor.process_and_thumbnail
+
+    def blocking(*args, **kwargs):
+        started.set()
+        release.wait(10)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(processor, "process_and_thumbnail", blocking)
+    scan = asyncio.create_task(scanner.scan())
+    try:
+        for _ in range(200):
+            if started.is_set():
+                break
+            await asyncio.sleep(0.02)
+        assert started.is_set()
+
+        # A user action (favourite, tag edit) arriving mid-scan.
+        async with aiosqlite.connect(db_path) as other:
+            await other.execute("PRAGMA busy_timeout = 300")
+            await other.execute("UPDATE libraries SET name = 'renamed'")
+            await other.commit()
+    finally:
+        release.set()
+        await scan
+
+    async with aiosqlite.connect(db_path) as db:
+        cursor = await db.execute(
+            "SELECT COUNT(*), MAX(thumbnail_path) FROM models WHERE status = 'active'"
+        )
+        count, thumb = await cursor.fetchone()
+    assert count == 1
+    # The thumbnail rendered under a temporary name now carries the model id.
+    assert thumb is not None and not thumb.startswith("tmp-")
+    assert (Path(scanner.thumbnail_path) / thumb).is_file()
+    assert not list(Path(scanner.thumbnail_path).glob("tmp-*"))

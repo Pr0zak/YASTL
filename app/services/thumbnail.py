@@ -107,7 +107,7 @@ def extract_3mf_thumbnail(
             # Save as PNG
             result.save(str(output_path), "PNG")
             logger.debug(
-                "Extracted 3MF thumbnail for model %d from %s", model_id, file_path
+                "Extracted 3MF thumbnail for model %s from %s", model_id, file_path
             )
             return output_filename
 
