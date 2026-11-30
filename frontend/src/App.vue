@@ -744,7 +744,13 @@ let fetchGeneration = 0;
 
 async function fetchModels(append = false) {
     const myGen = ++fetchGeneration;
-    if (!append) loadMoreFailed.value = false;
+    // A fresh (non-append) fetch always starts from the top. Without this,
+    // a refresh after infinite scroll (bulk actions, scan complete, search
+    // mode toggle) reloaded just the single page at the scrolled offset.
+    if (!append) {
+        pagination.offset = 0;
+        loadMoreFailed.value = false;
+    }
     loading.value = true;
     try {
         const params = new URLSearchParams({
