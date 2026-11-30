@@ -77,6 +77,17 @@ def preview_cache_name(model_id: int, detail: str | None = None) -> str:
     return f"{model_id}.v{PREVIEW_CACHE_VERSION}-{level}.glb.gz"
 
 
+def plate_cache_name(model_id: int, plate_index: int) -> str:
+    """Cache file name for one 3MF build plate's GLB.
+
+    It carries the ``.v{PREVIEW_CACHE_VERSION}`` tag like every other preview
+    entry: cache eviction and the startup sweep delete any name without the
+    current tag, so an untagged plate file was removed right after it was
+    written and rebuilt on every request.
+    """
+    return f"plate_{model_id}_{plate_index}.v{PREVIEW_CACHE_VERSION}.glb"
+
+
 def _as_single_mesh(loaded, file_path: str):
     """Return a single Trimesh from a load result (concatenating scenes)."""
     if isinstance(loaded, trimesh.Trimesh):

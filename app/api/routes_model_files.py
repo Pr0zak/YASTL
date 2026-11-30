@@ -804,7 +804,7 @@ async def serve_plate_thumbnail(request: Request, model_id: int, plate_index: in
 @router.get("/{model_id}/plates/{plate_index}/glb")
 async def serve_plate_glb(request: Request, model_id: int, plate_index: int):
     """Serve a decimated GLB of a single build plate (its objects only)."""
-    from app.services.preview import build_plate_glb
+    from app.services.preview import build_plate_glb, plate_cache_name
     from app.services.threemf_plates import inspect_3mf
 
     model = await _model_row(request, model_id)
@@ -820,7 +820,7 @@ async def serve_plate_glb(request: Request, model_id: int, plate_index: int):
         str(settings.MODEL_LIBRARY_THUMBNAIL_PATH), "preview_cache"
     )
     os.makedirs(cache_dir, exist_ok=True)
-    cache_path = os.path.join(cache_dir, f"plate_{model_id}_{plate_index}.glb")
+    cache_path = os.path.join(cache_dir, plate_cache_name(model_id, plate_index))
 
     if os.path.exists(cache_path):
         try:
