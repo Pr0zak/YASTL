@@ -15,9 +15,18 @@
     --bg-hover: #233049;
     --text-primary: #e6e9ef;
     --text-secondary: #a6afc0;
-    --text-muted: #717d93;
+    /* Muted text and solid accent fills meet WCAG AA (4.5:1) on every
+       surface they sit on: #717d93 measured 3.7-4.3:1, and white on the
+       #14a595 buttons 3.1:1. --accent stays bright for text and outlines on
+       dark surfaces (5.9:1); --accent-solid is the darker fill behind white
+       text. */
+    --text-muted: #8d98ae;
     --accent: #14a595;
     --accent-hover: #2cc4b2;
+    --accent-solid: #0e8276;
+    --accent-solid-hover: #0d7d71;
+    /* Accent text on an accent-tinted surface (active rows). */
+    --accent-on-tint: #2cc4b2;
     --accent-dim: rgba(20, 165, 149, 0.15);
     --border: #263249;
     --border-light: #32405c;
@@ -91,10 +100,13 @@
     --bg-hover: #e4e8ee;
     --text-primary: #172031;
     --text-secondary: #4d586b;
-    --text-muted: #7a8496;
-    --accent: #0c8a7c;
-    --accent-hover: #0a9d8d;
-    --accent-dim: rgba(12, 138, 124, 0.1);
+    --text-muted: #5b6577;
+    --accent: #0a766b;
+    --accent-hover: #0b7d71;
+    --accent-solid: #0a766b;
+    --accent-solid-hover: #09705f;
+    --accent-on-tint: #0a766b;
+    --accent-dim: rgba(10, 118, 107, 0.1);
     --border: #d5dae2;
     --border-light: #e2e6ec;
     --plate-dot: rgba(23, 32, 49, 0.09);
@@ -287,3 +299,20 @@ img {
         opacity: 1;
     }
 }
+
+/* Keyboard users skip the navbar, filters and sidebar in one step. */
+.skip-link {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 10000;
+    padding: 10px 16px;
+    border-radius: var(--radius);
+    background: var(--accent-solid);
+    color: #fff;
+    font-weight: 600;
+    text-decoration: none;
+    transform: translateY(-200%);
+}
+.skip-link:focus { transform: none; }
+#main:focus { outline: none; }

@@ -333,7 +333,7 @@
 
 .sb-row.on {
     background: var(--accent-dim);
-    color: var(--accent);
+    color: var(--accent-on-tint);
     font-weight: 600;
 }
 

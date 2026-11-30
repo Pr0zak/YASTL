@@ -365,3 +365,39 @@
     }
 
 }
+
+/* Touch targets: at least 44 x 44 px on touch screens (WCAG 2.5.5 / Apple
+   HIG). Measured on a 390 px phone, filter chips were 34 px tall, icon
+   buttons and tile hearts 40 px, buttons 38 px and the detail tabs, "+ Add"
+   chips and the description controls 30-34 px. Where growing the control
+   would shift the layout (filter chips), an invisible ::after widens only
+   the hit area. */
+@media (pointer: coarse) {
+    .btn,
+    .detail-tab,
+    .add-field-chip,
+    .description-toggle,
+    .search-container input {
+        min-height: 44px;
+    }
+    .btn-icon,
+    .navbar .sidebar-toggle,
+    .viewer-overflow-btn,
+    .tile-fav {
+        min-width: 44px;
+        min-height: 44px;
+    }
+    .section-edit-btn {
+        width: 44px;
+        height: 44px;
+        margin: -14px -12px -14px 0;
+    }
+    .fchip {
+        position: relative;
+    }
+    .fchip::after {
+        content: '';
+        position: absolute;
+        inset: -5px 0;
+    }
+}

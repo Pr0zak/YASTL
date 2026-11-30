@@ -2552,6 +2552,7 @@ function editSmartCollection(col) {
 
 <template>
 <div class="app-layout">
+    <a href="#main" class="skip-link">Skip to models</a>
     <!-- ============================================================
          Navbar
          ============================================================ -->
@@ -2650,7 +2651,7 @@ function editSmartCollection(col) {
         />
 
         <!-- Main Content -->
-        <main class="main-content" :class="{ 'has-float': selectionMode }">
+        <main id="main" tabindex="-1" class="main-content" :class="{ 'has-float': selectionMode }">
 
             <!-- Scan Progress Banner -->
             <div v-if="scanStatus.scanning" class="scan-banner">
