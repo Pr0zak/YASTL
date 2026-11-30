@@ -654,12 +654,24 @@ export function useViewer() {
                 type: 'module',
             });
             _worker.onmessage = (e) => {
-                const cb = _workerPending.get(e.data.id);
-                if (cb) {
+                const pending = _workerPending.get(e.data.id);
+                if (pending) {
                     _workerPending.delete(e.data.id);
-                    cb(e.data);
+                    pending.done(e.data);
                 }
             };
+            // A worker that crashes (out of memory on a huge file, a script
+            // error) never answers; without this every pending parse hung
+            // and the panel spun on "Loading 3D model" forever.
+            const fail = (e) => {
+                const err = new Error((e && e.message) || 'viewer worker crashed');
+                for (const pending of _workerPending.values()) pending.fail(err);
+                _workerPending.clear();
+                if (_worker) _worker.terminate();
+                _worker = null;
+            };
+            _worker.onerror = fail;
+            _worker.onmessageerror = fail;
         }
         return _worker;
     }
@@ -675,7 +687,7 @@ export function useViewer() {
                 return;
             }
             const id = ++_workerSeq;
-            _workerPending.set(id, (data) => {
+            _workerPending.set(id, { fail: reject, done: (data) => {
                 if (!data.ok) {
                     reject(new Error(data.error || 'worker parse failed'));
                     return;
@@ -693,7 +705,7 @@ export function useViewer() {
                     geom.setIndex(new THREE.BufferAttribute(data.index, 1));
                 }
                 resolve(data.isPoints ? pointsFromGeometry(geom) : meshFromGeometry(geom));
-            });
+            } });
             // Copy (no transfer) so the cached buffer stays usable for re-open.
             worker.postMessage({ id, format: fmt, buffer, smooth: !opts.flat });
         });
@@ -1301,12 +1313,22 @@ export function useViewer() {
         measuredDistanceMm.value = null;
         viewerProgress.value = null;
         renderMode = 'shaded';
-        // Terminate the parse worker and drop any pending callbacks.
+        // Stop the download for a model that is still loading: closing the
+        // panel used to leave it running in the background.
+        if (_loadAbort) {
+            _loadAbort.abort();
+            _loadAbort = null;
+        }
+        // Terminate the parse worker and settle any pending parses so their
+        // callers don't wait forever.
         if (_worker) {
             _worker.terminate();
             _worker = null;
-            _workerPending.clear();
         }
+        for (const pending of _workerPending.values()) {
+            pending.fail(Object.assign(new Error('viewer closed'), { name: 'AbortError' }));
+        }
+        _workerPending.clear();
         _bufferCache.clear();
         // Stop animation
         if (animationId !== null) {
@@ -1335,6 +1357,10 @@ export function useViewer() {
                     }
                 }
             });
+            // The PMREM environment map is a render target the traversal above
+            // never reaches; each open leaked one.
+            if (scene.environment) scene.environment.dispose();
+            scene.environment = null;
             scene.clear();
             scene = null;
         }
@@ -1362,6 +1388,11 @@ export function useViewer() {
         // Dispose renderer
         if (renderer) {
             renderer.dispose();
+            // Release the WebGL context now rather than whenever the browser
+            // collects it. Every model opened creates a new renderer, and
+            // browsers cap live contexts (about 16), dropping the oldest with
+            // a warning once enough models have been browsed.
+            renderer.forceContextLoss();
             if (renderer.domElement && renderer.domElement.parentNode) {
                 renderer.domElement.parentNode.removeChild(renderer.domElement);
             }

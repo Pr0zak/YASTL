@@ -1386,6 +1386,26 @@ async function viewModel(model) {
 
 // Reload the current model at full resolution (native file, parsed off
 // the main thread with flat shading). Offered for decimated previews.
+// Loading a different mesh into the open viewer (full resolution, another
+// plate) clears the model-bound overlays in the composable: the bed box,
+// the section plane and any measurement. Put back the ones the toolbar
+// still shows as on, sized to the new mesh.
+function resyncViewerTools() {
+    if (bedVisible.value) {
+        const result = setBedOverlay({
+            width: bedConfig.width,
+            depth: bedConfig.depth,
+            height: bedConfig.height,
+            shape: bedConfig.shape,
+        });
+        bedFits.value = result?.fits ?? true;
+    }
+    if (viewerClipping.value) {
+        viewer?.setClipping(true);
+        viewer?.setClipPosition(viewerClipPos.value);
+    }
+}
+
 async function loadFullResolution() {
     const model = selectedModel.value;
     if (!model) return;
@@ -1400,6 +1420,7 @@ async function loadFullResolution() {
             onProgress: (f) => { viewerProgress.value = f; },
         });
         viewerDecimated.value = false;
+        resyncViewerTools();
     } catch (err) {
         console.error('Full-resolution load failed:', err);
         showToast('Could not load full resolution', 'error');
@@ -2398,6 +2419,7 @@ async function selectViewerPlate(index) {
     try {
         await loadModel(url, 'glb', { onProgress: (f) => { viewerProgress.value = f; } });
         viewerDecimated.value = true;
+        resyncViewerTools();
     } catch (err) {
         showToast('Failed to load plate', 'error');
         console.error('plate load error', err);
