@@ -65,3 +65,18 @@ async def test_recover_ignores_an_already_replaced_pool(real_pool):
     # A late BrokenProcessPool from the old pool must not replace the new one.
     workers.recover_pool(old)
     assert workers.get_pool() is current
+
+
+@pytest.mark.asyncio
+async def test_deferred_recycle_happens_on_next_maybe_recycle(real_pool):
+    """A recycle skipped because the pool was busy is not forgotten."""
+    pool = workers.get_pool()
+    loop = asyncio.get_running_loop()
+    job = loop.run_in_executor(pool, time.sleep, 1)
+    await asyncio.sleep(0.2)
+    workers.recycle_pool()  # e.g. a recycle=True job finishing while another runs
+    assert workers.get_pool() is pool
+    await job
+
+    workers.maybe_recycle()  # job count is far below the threshold
+    assert workers.get_pool() is not pool

@@ -47,6 +47,9 @@ _WORKER_MEMORY_LIMIT_MB: int = 6144  # 6 GB
 # and recycle the pool after a threshold to shed accumulated memory.
 _job_count: int = 0
 _RECYCLE_EVERY: int = 25  # recycle worker after this many jobs
+# Set when a recycle was asked for while the pool was busy, so the next
+# maybe_recycle() does it even though the job count was reset or is low.
+_recycle_due: bool = False
 
 
 def _get_memory_mb() -> float:
@@ -167,10 +170,11 @@ def _retire_pool(pool: ProcessPoolExecutor, kill: bool) -> None:
 
 def _replace_pool(kill: bool, reason: str) -> None:
     """Swap in a fresh pool now and retire the old one off the event loop."""
-    global _pool, _job_count
+    global _pool, _job_count, _recycle_due
     old = _pool
     _pool = _new_pool()
     _job_count = 0
+    _recycle_due = False
     if kill:
         logger.warning("Process pool replaced (%s); killing old workers", reason)
     else:
@@ -195,11 +199,14 @@ def recycle_pool() -> None:
     the job count stays over the threshold, so the next ``maybe_recycle()``
     tries again.
     """
+    global _recycle_due
     if _pool is None:
         return
     if _pool_busy(_pool):
         logger.info("Process pool busy — recycle deferred")
+        _recycle_due = True
         return
+    _recycle_due = False
     log_memory("recycle_before")
     _replace_pool(kill=False, reason="recycle")
     log_memory("recycle_after")
@@ -236,7 +243,7 @@ def maybe_recycle() -> None:
     Call this after each CPU-bound job (metadata extraction, thumbnail
     generation, hashing) to automatically shed accumulated memory.
     """
-    if _job_count >= _RECYCLE_EVERY:
+    if _recycle_due or _job_count >= _RECYCLE_EVERY:
         recycle_pool()
 
 
