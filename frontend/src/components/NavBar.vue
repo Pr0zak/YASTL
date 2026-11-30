@@ -122,6 +122,7 @@ onBeforeUnmount(() => {
                    :value="searchQuery"
                    @input="onSearchInput"
                    placeholder="Search models…"
+                   aria-keyshortcuts="/ Control+K"
                    aria-label="Search models"
                    enterkeyhint="search">
             <button v-if="searchQuery"

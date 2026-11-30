@@ -540,6 +540,8 @@ onBeforeUnmount(() => {
                         </select>
 
                         <!-- Projection and shading are one question: how is this drawn. -->
+                        <!-- Three groups: view (camera), look (render), tools. -->
+                        <span class="viewer-tool-sep" aria-hidden="true"></span>
                         <select class="btn viewer-tool viewer-view-select" title="How the model is drawn"
                                 :class="{ 'btn-active': viewerRenderMode !== 'shaded' || viewerOrtho }"
                                 :value="viewerRenderMode"
@@ -552,6 +554,7 @@ onBeforeUnmount(() => {
 
                         <!-- Shown from 769px up, where the row has room; the
                              same three live in the overflow menu below 769px. -->
+                        <span class="viewer-tool-sep" aria-hidden="true"></span>
                         <button class="btn viewer-tool viewer-tool-wide" :class="{ 'btn-active': viewerMeasuring }"
                                 @click="emit('toggleMeasuring')"
                                 title="Tap two points on the model for a distance">
@@ -881,7 +884,7 @@ onBeforeUnmount(() => {
                                     </div>
                                     <div class="print-track-actions">
                                         <button class="btn btn-sm btn-primary" @click="emit('logPrint', null)">
-                                            <span v-html="ICONS.check"></span> Mark printed
+                                            <span v-html="ICONS.printed"></span> Mark printed
                                         </button>
                                         <button class="btn btn-sm btn-ghost" @click="showPrintForm = !showPrintForm"
                                                 :title="showPrintForm ? 'Hide details' : 'Log with details'">Details…</button>

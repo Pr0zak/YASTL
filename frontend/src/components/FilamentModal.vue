@@ -152,13 +152,13 @@ function g(v) { return v == null ? null : Math.round(v); }
 .filament-row.is-inactive { opacity: 0.6; }
 .filament-swatch { width: 28px; height: 28px; border-radius: 50%; flex: none; border: 2px solid var(--border); }
 .filament-info { flex: 1; min-width: 0; }
-.filament-name { font-size: 0.9rem; font-weight: 600; color: var(--text-primary); }
+.filament-name { font-size: var(--fs-sm); font-weight: 600; color: var(--text-primary); }
 .filament-color-name { font-weight: 400; color: var(--text-secondary); }
 .filament-status-tag {
-    font-size: 0.78rem; color: var(--text-muted);
+    font-size: var(--fs-xs); color: var(--text-muted);
     border: 1px solid var(--border); border-radius: 3px; padding: 0 5px; margin-left: 6px;
 }
-.filament-sub { font-size: 0.75rem; color: var(--text-muted); margin-top: 2px; }
+.filament-sub { font-size: var(--fs-xs); color: var(--text-muted); margin-top: 2px; }
 .filament-bar { height: 5px; border-radius: 3px; background: var(--bg-input); overflow: hidden; margin-top: 6px; }
 .filament-bar-fill { height: 100%; border-radius: 3px; transition: width var(--transition); }
 .filament-actions { display: flex; flex: none; }

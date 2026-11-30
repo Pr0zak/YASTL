@@ -47,7 +47,7 @@
 
 /* The wordmark is set at Archivo's widest, the one place the UI uses it. */
 .navbar-brand h1 {
-    font-size: 1.2rem;
+    font-size: var(--fs-lg);
     font-weight: 800;
     font-stretch: 125%;
     color: var(--text-primary);
@@ -88,7 +88,7 @@
     border: 1px solid var(--border);
     border-radius: 18px;
     color: var(--text-primary);
-    font-size: 0.9rem;
+    font-size: var(--fs-sm);
     transition: border-color var(--transition), box-shadow var(--transition);
 }
 
@@ -172,7 +172,7 @@
 
 .sidebar-section-active-badge {
     margin-left: 6px;
-    font-size: 0.65rem;
+    font-size: var(--fs-xs);
     padding: 1px 6px;
     border-radius: 8px;
     background: var(--accent-dim);
@@ -243,7 +243,7 @@
     border: none;
     border-bottom: 1px solid var(--border);
     color: var(--text-primary);
-    font-size: 0.85rem;
+    font-size: var(--fs-sm);
     text-align: left;
     cursor: pointer;
 }
@@ -284,7 +284,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 0.78rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
     font-weight: 700;
     padding-bottom: 6px;
@@ -321,7 +321,7 @@
     border: none;
     border-radius: var(--radius-sm);
     color: var(--text-primary);
-    font-size: 0.83rem;
+    font-size: var(--fs-sm);
     font-family: inherit;
     text-align: left;
     cursor: pointer;
@@ -352,7 +352,7 @@
 
 .sb-num {
     margin-left: auto;
-    font-size: 0.7rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
     flex-shrink: 0;
@@ -375,7 +375,7 @@
 }
 
 .sb-empty {
-    font-size: 0.75rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
     padding: 4px 0;
 }
@@ -417,7 +417,7 @@
     border: none;
     outline: none;
     color: var(--text-primary);
-    font-size: 0.88rem;
+    font-size: var(--fs-sm);
     font-family: inherit;
 }
 
@@ -427,7 +427,7 @@
     gap: 8px;
     padding: 8px 4px 0;
     flex-shrink: 0;
-    font-size: 0.75rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
 }
 
@@ -468,7 +468,7 @@
 
 .facet-group {
     padding: 12px 14px 4px;
-    font-size: 0.78rem;
+    font-size: var(--fs-xs);
     font-weight: 600;
     color: var(--text-muted);
 }
@@ -484,7 +484,7 @@
     border: none;
     border-radius: var(--radius-sm);
     color: var(--text-primary);
-    font-size: 0.86rem;
+    font-size: var(--fs-sm);
     font-family: inherit;
     text-align: left;
     cursor: pointer;
@@ -513,7 +513,7 @@
 .facet-item-path {
     flex: 1;
     min-width: 0;
-    font-size: 0.68rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -524,7 +524,7 @@
 
 .facet-item-count {
     margin-left: auto;
-    font-size: 0.72rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
     flex-shrink: 0;
@@ -533,7 +533,7 @@
 .facet-empty {
     padding: 22px 14px;
     text-align: center;
-    font-size: 0.82rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
 }
 

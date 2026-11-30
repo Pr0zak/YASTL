@@ -273,10 +273,10 @@ function toggleRules() {
 .rules-box { border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-card); }
 .rules-toggle {
     width: 100%; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px;
-    background: none; color: var(--text-primary); font-weight: 600; font-size: 0.88rem; text-align: left;
+    background: none; color: var(--text-primary); font-weight: 600; font-size: var(--fs-sm); text-align: left;
 }
 .rules-toggle-icon { display: flex; opacity: 0.7; }
-.rules-optional { font-weight: 400; font-size: 0.78rem; }
+.rules-optional { font-weight: 400; font-size: var(--fs-xs); }
 .rules-toggle .sidebar-section-chevron { margin-left: auto; }
 .rules-body { padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 4px; }
 .rule-label-row { display: flex; align-items: center; justify-content: space-between; }
@@ -316,7 +316,7 @@ function toggleRules() {
     min-height: 36px;
     padding: 6px 10px;
     cursor: pointer;
-    font-size: 0.85rem;
+    font-size: var(--fs-sm);
 }
 
 .smart-tag-option:hover {
@@ -331,7 +331,7 @@ function toggleRules() {
     padding: 0 2px;
     margin-left: 2px;
     opacity: 0.6;
-    font-size: 0.9rem;
+    font-size: var(--fs-sm);
 }
 
 .tag-remove:hover {
@@ -347,7 +347,7 @@ function toggleRules() {
 
 .tag-match-btn {
     padding: 2px 8px;
-    font-size: 0.65rem;
+    font-size: var(--fs-xs);
     font-weight: 600;
     letter-spacing: 0.5px;
     border-radius: 0;

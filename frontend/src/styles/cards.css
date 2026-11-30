@@ -96,7 +96,7 @@
     justify-content: center;
     gap: 8px;
     color: var(--text-muted);
-    font-size: 0.78rem;
+    font-size: var(--fs-xs);
 }
 
 .tile .no-thumbnail svg {
@@ -138,7 +138,7 @@
 }
 
 .tile-name {
-    font-size: 0.9rem;
+    font-size: var(--fs-sm);
     font-weight: 600;
     font-stretch: var(--stretch-name);
     word-spacing: 0.08em;
@@ -154,7 +154,7 @@
     align-items: center;
     gap: 5px;
     flex-wrap: wrap;
-    font-size: 0.75rem;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
     max-height: 0;
     opacity: 0;
@@ -162,11 +162,15 @@
     transition: max-height 0.22s ease, opacity 0.22s ease, margin 0.22s ease;
 }
 
-.tile:hover .tile-meta,
-.tile:focus-within .tile-meta {
+/* The one-line meta (format, size, dup) is what tells same-named files
+   apart, so it shows at rest on every screen. Tags stay a hover reveal. */
+.tile-meta {
     max-height: 40px;
     opacity: 1;
     margin-top: 3px;
+}
+.models-grid.density-minimal .tile-meta {
+    display: none;
 }
 
 .tile:hover .tile-tags,
@@ -190,7 +194,7 @@
 }
 
 .tile-err {
-    color: var(--danger);
+    color: var(--danger-text);
     font-weight: 700;
 }
 
@@ -218,7 +222,7 @@
     border-radius: 99px;
     background: var(--overlay-bg-strong);
     color: var(--text-primary);
-    font-size: 0.68rem;
+    font-size: var(--fs-xs);
     font-weight: 700;
     pointer-events: none;
     backdrop-filter: blur(4px);
@@ -233,11 +237,13 @@
     top: 36px;
 }
 
-/* Printed is the one state the plate shows in colour: amber, like a hot
-   nozzle, so it never reads as a selection tick. */
+/* Printed: a layer-stack glyph on a neutral chip. Amber is kept for
+   warnings (duplicates) and the tick for selection, so neither carries a
+   second meaning on the same tile. */
 .tile-badge-printed {
-    background: var(--amber);
-    color: #1b1406;
+    background: var(--overlay-bg-strong);
+    color: var(--text-primary);
+    box-shadow: inset 0 0 0 1px var(--border-light);
 }
 
 .tile-badge-zip {
@@ -280,7 +286,7 @@
 }
 
 .tile-fav.active {
-    color: var(--danger);
+    color: var(--danger-text);
 }
 
 .tile-fav:hover {
@@ -296,16 +302,6 @@
         pointer-events: none;
     }
 
-    /* No hover to reveal it, so the one-line meta shows by default. */
-    .tile-meta {
-        max-height: 40px;
-        opacity: 1;
-        margin-top: 3px;
-    }
-
-    .models-grid.density-minimal .tile-meta {
-        display: none;
-    }
 }
 
 /* Selection mode */
@@ -400,7 +396,7 @@
     width: 100%;
     border-collapse: separate;
     border-spacing: 0;
-    font-size: 0.85rem;
+    font-size: var(--fs-sm);
     table-layout: fixed;
 }
 
@@ -411,7 +407,7 @@
     padding: 8px 12px;
     text-align: left;
     font-weight: 600;
-    font-size: 0.78rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
     border-bottom: 1px solid var(--border);
     white-space: nowrap;
@@ -512,7 +508,7 @@ tr.selected .row-check {
     align-items: center;
     gap: 10px;
     max-width: 100%;
-    font-size: 0.75rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
     overflow: hidden;
 }
@@ -563,7 +559,7 @@ tr.selected .row-check {
 }
 
 .row-fav.active {
-    color: var(--danger);
+    color: var(--danger-text);
 }
 
 @media (max-width: 768px) {
@@ -588,7 +584,7 @@ tr.selected .row-check {
     }
 
     .models-grid.density-compact .tile-name {
-        font-size: 0.72rem;
+        font-size: var(--fs-xs);
     }
 
     .models-grid.density-compact .tile-fav {
@@ -670,7 +666,7 @@ tr.selected .row-check {
 }
 
 [data-theme="light"] .tile-fav.active {
-    color: var(--danger);
+    color: var(--danger-text);
 }
 
 [data-theme="light"] .tile-check {
@@ -683,5 +679,5 @@ tr.selected .row-check {
 }
 
 [data-theme="light"] .tile-err {
-    color: var(--danger);
+    color: var(--danger-text);
 }

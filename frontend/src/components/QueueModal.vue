@@ -133,16 +133,16 @@ function onDragEnd() {
 .queue-thumb { width: 44px; height: 44px; border-radius: var(--radius-sm); object-fit: contain; background: var(--bg-input); flex: none; }
 .queue-info { display: flex; flex-direction: column; min-width: 0; }
 .queue-name {
-    font-size: 0.9rem; font-weight: 600; color: var(--text-primary);
+    font-size: var(--fs-sm); font-weight: 600; color: var(--text-primary);
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
 }
 .queue-open:hover .queue-name { color: var(--accent-hover); }
-.queue-sub { font-size: 0.75rem; color: var(--text-muted); }
+.queue-sub { font-size: var(--fs-xs); color: var(--text-muted); }
 .queue-sub:empty { display: none; }
-.queue-status-select { width: auto; flex: none; font-size: 0.8rem; min-height: 36px; padding: 4px 8px; }
+.queue-status-select { width: auto; flex: none; font-size: var(--fs-xs); min-height: 36px; padding: 4px 8px; }
 .queue-status-select.q-printing { color: var(--amber); }
 .queue-status-select.q-done { color: var(--accent-hover); }
-.queue-status-select.q-failed { color: var(--danger); }
+.queue-status-select.q-failed { color: var(--danger-text); }
 .queue-row-actions { display: flex; flex: none; }
 .queue-row-actions .btn-icon { width: 36px; height: 36px; }
 @media (max-width: 560px) {

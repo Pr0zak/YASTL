@@ -54,14 +54,24 @@ watch([() => props.open, query], () => { shown.value = PAGE; });
 const visible = computed(() => matches.value.slice(0, shown.value));
 
 const selectedSet = computed(() => new Set(props.selected));
+
+// A short list (formats, libraries) is faster to scan than to search, and an
+// autofocused search box on a phone opened the keyboard over six items.
+const SEARCH_MIN = 10;
+const searchable = computed(() => props.items.length > SEARCH_MIN);
+const PLURAL = { format: 'formats', tags: 'tags', category: 'categories', library: 'libraries' };
+const searchLabel = computed(() => {
+    const noun = PLURAL[props.title.toLowerCase()] || props.title.toLowerCase();
+    return `Search ${props.items.length.toLocaleString()} ${noun}…`;
+});
 </script>
 
 <template>
     <AppDialog :show="open" :title="title" size="sm" full-height-mobile panel-class="facet-dialog" @close="emit('close')">
-        <div class="facet-search">
+        <div v-if="searchable" class="facet-search">
             <span v-html="ICONS.search"></span>
             <input type="search" v-model="query" data-autofocus
-                   :placeholder="`Search ${items.length.toLocaleString()} ${title.toLowerCase()}…`"
+                   :placeholder="searchLabel"
                    :aria-label="`Search ${title}`">
         </div>
 

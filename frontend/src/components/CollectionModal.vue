@@ -67,11 +67,11 @@ const emit = defineEmits([
 .pick-list { list-style: none; display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
 .pick-row {
     width: 100%; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px;
-    background: none; color: var(--text-primary); border-radius: var(--radius); text-align: left; font-size: 0.9rem;
+    background: none; color: var(--text-primary); border-radius: var(--radius); text-align: left; font-size: var(--fs-sm);
 }
 .pick-row:hover { background: var(--bg-hover); }
 .pick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pick-count { color: var(--text-muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.pick-count { color: var(--text-muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .pick-new { color: var(--accent-hover); }
 .inline-new-collection { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-card); }
 .inline-new-row { display: flex; gap: 8px; }

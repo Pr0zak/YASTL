@@ -10,7 +10,7 @@
     gap: 6px;
     padding: 7px 14px;
     border-radius: var(--radius);
-    font-size: 0.85rem;
+    font-size: var(--fs-sm);
     font-weight: 500;
     transition: background var(--transition), border-color var(--transition),
         color var(--transition), box-shadow var(--transition);
@@ -70,7 +70,7 @@
 
 .btn-sm {
     padding: 4px 10px;
-    font-size: 0.8rem;
+    font-size: var(--fs-xs);
     border-radius: var(--radius-sm);
 }
 
@@ -105,7 +105,7 @@
 }
 
 .btn-icon-danger:hover {
-    color: var(--danger) !important;
+    color: var(--danger-text) !important;
     background: var(--danger-dim);
 }
 
@@ -139,7 +139,7 @@
     background: var(--accent-dim);
     color: var(--accent);
     border-radius: 12px;
-    font-size: 0.75rem;
+    font-size: var(--fs-xs);
     font-weight: 500;
     white-space: nowrap;
     transition: background var(--transition);
@@ -179,7 +179,7 @@
     background: transparent;
     border: none;
     color: var(--accent);
-    font-size: 11px;
+    font-size: var(--fs-xs);
     cursor: pointer;
     padding: 0;
     line-height: 1;
@@ -209,7 +209,7 @@
 .format-badge {
     display: inline-block;
     padding: 1px 8px;
-    font-size: 0.65rem;
+    font-size: var(--fs-xs);
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.5px;
@@ -226,7 +226,7 @@
 .zip-badge {
     display: inline-block;
     padding: 0 4px;
-    font-size: 0.78rem;
+    font-size: var(--fs-xs);
     font-weight: 600;
     border-radius: 3px;
     background: color-mix(in srgb, var(--purple) 15%, transparent);
@@ -241,7 +241,7 @@
 .dup-badge {
     display: inline-block;
     padding: 0 4px;
-    font-size: 0.78rem;
+    font-size: var(--fs-xs);
     font-weight: 600;
     border-radius: 3px;
     background: var(--warning-dim);
@@ -256,11 +256,11 @@
 .error-badge {
     display: inline-block;
     padding: 0 4px;
-    font-size: 0.78rem;
+    font-size: var(--fs-xs);
     font-weight: 600;
     border-radius: 3px;
     background: var(--danger-dim);
-    color: var(--danger);
+    color: var(--danger-text);
     border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
     white-space: nowrap;
     vertical-align: middle;
@@ -269,7 +269,7 @@
 
 .error-reason {
     display: inline-block;
-    font-size: 0.65rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
     margin-left: 4px;
     overflow: hidden;
@@ -306,7 +306,7 @@
     padding: 60px 20px;
     gap: 16px;
     color: var(--text-muted);
-    font-size: 0.9rem;
+    font-size: var(--fs-sm);
 }
 
 /* ============================================================
@@ -331,14 +331,14 @@
 }
 
 .empty-state .empty-title {
-    font-size: 1.15rem;
+    font-size: var(--fs-lg);
     font-weight: 600;
     color: var(--text-secondary);
     margin-bottom: 6px;
 }
 
 .empty-state .empty-message {
-    font-size: 0.9rem;
+    font-size: var(--fs-sm);
     color: var(--text-muted);
     max-width: 380px;
     margin-bottom: 20px;
@@ -368,7 +368,7 @@
     padding: 8px 12px;
     border-radius: var(--radius-sm);
     cursor: pointer;
-    font-size: 0.85rem;
+    font-size: var(--fs-sm);
     color: var(--text-secondary);
     transition: background var(--transition);
     min-height: 44px;
@@ -412,7 +412,7 @@
 
 .checkbox-item .item-count {
     margin-left: auto;
-    font-size: 0.7rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
 }
 
@@ -433,7 +433,7 @@
 }
 
 .mini-modal h3 {
-    font-size: 1rem;
+    font-size: var(--fs-md);
     font-weight: 600;
     color: var(--text-primary);
     margin-bottom: 16px;
@@ -466,7 +466,7 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     color: var(--text-primary);
-    font-size: 0.8rem;
+    font-size: var(--fs-xs);
     cursor: pointer;
     transition: border-color var(--transition);
     appearance: auto;
@@ -498,7 +498,7 @@
 }
 
 .form-label {
-    font-size: 0.75rem;
+    font-size: var(--fs-xs);
     font-weight: 600;
     color: var(--text-muted);
 }
@@ -510,7 +510,7 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     color: var(--text-primary);
-    font-size: 0.85rem;
+    font-size: var(--fs-sm);
     transition: border-color var(--transition), box-shadow var(--transition);
 }
 

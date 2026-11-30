@@ -16,7 +16,7 @@ defineProps({
 
 // 'filter' asks the app to close this dialog and show the library narrowed to
 // one format / library / collection / tag / duplicates; 'openModel' opens one.
-const emit = defineEmits(['close', 'restartApp', 'filter', 'openModel', 'retry']);
+const emit = defineEmits(['close', 'filter', 'openModel', 'retry']);
 
 function formatSize(bytes) {
     if (!bytes || bytes === 0) return '0 B';
@@ -76,10 +76,6 @@ function tagOpacity(count, tags) {
                         <span class="status-badge" :class="statusDotClass(systemStatus.health)">
                             {{ statusLabel(systemStatus.health) }}
                         </span>
-                        <button class="btn btn-secondary btn-sm stats-restart"
-                                @click="emit('restartApp')" title="Restart the YASTL service">
-                            <span v-html="ICONS.refresh"></span> Restart service
-                        </button>
                     </div>
                     <div class="stats-health-items">
                         <div class="stats-health-item">
@@ -117,7 +113,7 @@ function tagOpacity(count, tags) {
                 <div class="stats-cards">
                     <div class="stats-card">
                         <div class="stats-card-value">{{ stats.total_models.toLocaleString() }}</div>
-                        <div class="stats-card-label">Models</div>
+                        <div class="stats-card-label" title="Every model file, counting each model inside a zip separately">Files</div>
                     </div>
                     <div class="stats-card">
                         <div class="stats-card-value">{{ formatSize(stats.total_size) }}</div>
@@ -185,7 +181,7 @@ function tagOpacity(count, tags) {
                             <div class="stats-bar-fill stats-bar-purple"
                                  :style="{ width: (stats.total_models ? (stats.zip_models / stats.total_models * 100) : 0) + '%' }"></div>
                         </div>
-                        <span class="stats-coverage-value">{{ stats.zip_models }}</span>
+                        <span class="stats-coverage-value">{{ stats.zip_models }} / {{ stats.total_models }}</span>
                     </div>
                     <button type="button" class="stats-coverage-row stats-link" v-if="stats.duplicate_groups > 0"
                             @click="emit('filter', { type: 'duplicates' })" title="Show duplicate files in the library">
@@ -325,7 +321,6 @@ function tagOpacity(count, tags) {
 
 <style scoped>
 .stats-loading { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 200px; }
-.stats-restart { margin-left: auto; min-height: 32px; }
 .stats-link {
     width: 100%; background: none; color: inherit; font: inherit; text-align: left;
     border-radius: var(--radius-sm); padding: 4px 6px; margin: 0 -6px; box-sizing: content-box;
@@ -364,7 +359,7 @@ function tagOpacity(count, tags) {
 
 /* Same wide figures as the model's dimensions: numbers you read at a glance. */
 .stats-card-value {
-    font-size: 1.5rem;
+    font-size: var(--fs-xl);
     font-weight: 650;
     font-stretch: var(--stretch-wide);
     color: var(--text-primary);
@@ -372,11 +367,11 @@ function tagOpacity(count, tags) {
 }
 
 .stats-card-sm .stats-card-value {
-    font-size: 1.1rem;
+    font-size: var(--fs-lg);
 }
 
 .stats-card-label {
-    font-size: 0.78rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
     margin-top: 4px;
 }
@@ -391,13 +386,13 @@ function tagOpacity(count, tags) {
 
 .stats-coverage-label {
     width: 90px;
-    font-size: 0.8rem;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
     flex-shrink: 0;
 }
 
 .stats-coverage-value {
-    font-size: 0.8rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
     flex-shrink: 0;
     min-width: 60px;
@@ -439,7 +434,7 @@ function tagOpacity(count, tags) {
 .stats-bar-label {
     width: 60px;
     flex-shrink: 0;
-    font-size: 0.8rem;
+    font-size: var(--fs-xs);
 }
 
 .stats-bar-label-wide {
@@ -450,7 +445,7 @@ function tagOpacity(count, tags) {
 }
 
 .stats-bar-value {
-    font-size: 0.8rem;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
     flex-shrink: 0;
     min-width: 80px;
@@ -495,7 +490,7 @@ function tagOpacity(count, tags) {
     justify-content: space-between;
     margin-bottom: 10px;
     font-weight: 600;
-    font-size: 0.85rem;
+    font-size: var(--fs-sm);
 }
 
 .stats-health-items {
@@ -509,7 +504,7 @@ function tagOpacity(count, tags) {
     flex-direction: column;
     align-items: center;
     gap: 2px;
-    font-size: 0.75rem;
+    font-size: var(--fs-xs);
 }
 
 .stats-health-icon {
@@ -527,12 +522,12 @@ function tagOpacity(count, tags) {
 
 .stats-health-value {
     font-weight: 600;
-    font-size: 0.7rem;
+    font-size: var(--fs-xs);
 }
 
 .stats-health-value.status-dot-ok { color: var(--success); }
 .stats-health-value.status-dot-warn { color: var(--warning); }
-.stats-health-value.status-dot-error { color: var(--danger); }
+.stats-health-value.status-dot-error { color: var(--danger-text); }
 .stats-health-value.status-dot-unknown { color: var(--text-muted); }
 
 @media (max-width: 640px) {

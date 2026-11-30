@@ -58,7 +58,7 @@ body.dialog-open {
 }
 
 .app-dialog-title {
-    font-size: 1.1rem;
+    font-size: var(--fs-lg);
     font-weight: 600;
     color: var(--text-primary);
     margin: 0;
@@ -69,7 +69,7 @@ body.dialog-open {
 }
 
 .app-dialog-subtitle {
-    font-size: 0.8rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
     margin: 2px 0 0;
 }
@@ -156,7 +156,7 @@ body.dialog-open {
 }
 
 .dialog-empty-text {
-    font-size: 0.85rem;
+    font-size: var(--fs-sm);
     max-width: 36ch;
 }
 

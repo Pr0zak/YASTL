@@ -19,7 +19,7 @@
 .toast {
     padding: 12px 16px;
     border-radius: var(--radius);
-    font-size: 0.85rem;
+    font-size: var(--fs-sm);
     color: var(--text-primary);
     background: var(--bg-card);
     border: 1px solid var(--border);
@@ -69,7 +69,7 @@
 .toast.toast-error {
     border-left-color: var(--danger);
 }
-.toast.toast-error .toast-icon { color: var(--danger); }
+.toast.toast-error .toast-icon { color: var(--danger-text); }
 
 .toast.toast-info {
     border-left-color: var(--accent);
@@ -116,7 +116,7 @@
 }
 
 .scan-banner .scan-text {
-    font-size: 0.85rem;
+    font-size: var(--fs-sm);
     color: var(--accent);
     flex-shrink: 0;
 }
@@ -138,7 +138,7 @@
 }
 
 .scan-banner .scan-stats {
-    font-size: 0.8rem;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
     white-space: nowrap;
 }
@@ -146,7 +146,7 @@
 .scan-cancel-btn {
     flex-shrink: 0;
     padding: 2px 6px;
-    font-size: 0.75rem;
+    font-size: var(--fs-xs);
     line-height: 1;
     opacity: 0.7;
     transition: opacity 0.2s;
@@ -176,7 +176,7 @@
     gap: 10px;
     min-height: 64px;
     padding: 16px 0 8px;
-    font-size: 0.8rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
 }
@@ -223,7 +223,7 @@
     display: inline-block;
     padding: 2px 8px;
     border-radius: 10px;
-    font-size: 0.78rem;
+    font-size: var(--fs-xs);
     font-weight: 600;
 }
 
@@ -239,7 +239,7 @@
 
 .status-badge.status-dot-error {
     background: var(--danger-dim);
-    color: var(--danger);
+    color: var(--danger-text);
 }
 
 .status-badge.status-dot-unknown {
@@ -272,7 +272,7 @@
 }
 
 .settings-section-title {
-    font-size: 0.95rem;
+    font-size: var(--fs-sm);
     font-weight: 650;
     color: var(--text-primary);
     display: flex;
@@ -289,7 +289,7 @@
 }
 
 .settings-section-desc {
-    font-size: 0.8rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
     margin-bottom: 14px;
     line-height: 1.5;
@@ -301,11 +301,11 @@
     align-items: center;
     gap: 8px;
     cursor: pointer;
-    font-size: 0.85rem;
+    font-size: var(--fs-sm);
 }
 
 .settings-hint {
-    font-size: 0.7rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
     margin-top: -4px;
     padding-bottom: 8px;
@@ -332,7 +332,7 @@
 }
 
 .library-meta {
-    font-size: 0.72rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
 }
 
@@ -360,7 +360,7 @@
 
 .settings-subsection-title {
     font-weight: 600;
-    font-size: 0.85rem;
+    font-size: var(--fs-sm);
     color: var(--text-primary);
     margin-bottom: 8px;
 }
@@ -391,14 +391,14 @@
 }
 
 .library-name {
-    font-size: 0.9rem;
+    font-size: var(--fs-sm);
     font-weight: 600;
     color: var(--text-primary);
     margin-bottom: 2px;
 }
 
 .library-path {
-    font-size: 0.75rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
     font-family: var(--font-mono);
     word-break: break-all;
@@ -484,13 +484,13 @@
 }
 
 .thumbnail-mode-label {
-    font-size: 0.9rem;
+    font-size: var(--fs-sm);
     font-weight: 600;
     color: var(--text-primary);
 }
 
 .thumbnail-mode-desc {
-    font-size: 0.75rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
     margin-top: 2px;
 }
@@ -581,12 +581,12 @@
 
 .update-status-title {
     font-weight: 600;
-    font-size: 0.9rem;
+    font-size: var(--fs-sm);
     color: var(--text-primary);
 }
 
 .update-status-detail {
-    font-size: 0.8rem;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
     margin-top: 2px;
 }
@@ -595,7 +595,7 @@
     background: var(--hover-wash);
     padding: 1px 5px;
     border-radius: 3px;
-    font-size: 0.78rem;
+    font-size: var(--fs-xs);
 }
 
 .update-commits {
@@ -611,7 +611,7 @@
     align-items: baseline;
     gap: 8px;
     padding: 8px 12px;
-    font-size: 0.8rem;
+    font-size: var(--fs-xs);
     border-bottom: 1px solid var(--border);
 }
 
@@ -622,7 +622,7 @@
 .commit-sha {
     flex-shrink: 0;
     font-family: 'SF Mono', 'Cascadia Code', 'Consolas', monospace;
-    font-size: 0.75rem;
+    font-size: var(--fs-xs);
     color: var(--accent);
     background: var(--accent-dim);
     padding: 1px 6px;
@@ -639,7 +639,7 @@
 
 .commit-meta {
     flex-shrink: 0;
-    font-size: 0.72rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
     white-space: nowrap;
 }
@@ -660,8 +660,8 @@
     background: var(--danger-dim);
     border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
     border-radius: var(--radius-sm);
-    color: var(--danger);
-    font-size: 0.82rem;
+    color: var(--danger-text);
+    font-size: var(--fs-xs);
     margin-bottom: 12px;
 }
 
@@ -707,7 +707,7 @@
     flex: 1;
     min-width: 0;
     padding: 2px 4px;
-    font-size: 0.8rem;
+    font-size: var(--fs-xs);
     border: 1px solid var(--accent);
     border-radius: 3px;
     background: var(--bg-primary);
@@ -723,7 +723,7 @@ textarea.import-textarea {
     resize: vertical;
     min-height: 64px;
     font-family: var(--font-mono);
-    font-size: 0.8rem;
+    font-size: var(--fs-xs);
 }
 
 .import-preview-card {
@@ -774,7 +774,7 @@ textarea.import-textarea {
 
 .import-result-detail { flex: 1; min-width: 0; }
 .import-result-url {
-    font-size: 0.8rem;
+    font-size: var(--fs-xs);
     font-family: var(--font-mono);
     word-break: break-all;
     color: var(--text-secondary, var(--text-muted));
@@ -810,12 +810,12 @@ textarea.import-textarea {
     padding: 4px 10px 8px;
 }
 .tag-match-label {
-    font-size: 0.78rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
     margin-right: 4px;
 }
 .tag-match-btn {
-    font-size: 0.72rem;
+    font-size: var(--fs-xs);
     padding: 2px 10px;
     border-radius: 999px;
     border: 1px solid var(--border);
@@ -832,7 +832,7 @@ textarea.import-textarea {
 
 /* Smart-collection live match count */
 .smart-preview-count {
-    font-size: 0.85rem;
+    font-size: var(--fs-sm);
     color: var(--text-primary);
     background: var(--accent-dim);
     border: 1px solid var(--accent);
@@ -882,7 +882,7 @@ textarea.import-textarea {
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 0.78rem;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
     padding: 4px 2px;
     border-bottom: 1px solid var(--border);
@@ -904,7 +904,7 @@ textarea.import-textarea {
     color: var(--text-secondary);
 }
 .print-history-status {
-    font-size: 0.78rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
     border: 1px solid var(--border);
     border-radius: 3px;
@@ -923,7 +923,7 @@ textarea.import-textarea {
    AI settings card
    ============================================================ */
 .settings-optional-tag {
-    font-size: 0.68rem;
+    font-size: var(--fs-xs);
     font-weight: 400;
     text-transform: none;
     letter-spacing: 0;
@@ -940,11 +940,11 @@ textarea.import-textarea {
     margin-bottom: 4px;
 }
 .ai-test-result {
-    font-size: 0.8rem;
+    font-size: var(--fs-xs);
     align-self: center;
 }
 .ai-test-result.ok { color: var(--success); }
-.ai-test-result.err { color: var(--danger); }
+.ai-test-result.err { color: var(--danger-text); }
 @media (max-width: 560px) {
     .ai-settings-grid { grid-template-columns: 1fr; }
 }
@@ -994,7 +994,7 @@ textarea.import-textarea {
     border: none;
     background: transparent;
     color: var(--text-secondary);
-    font-size: 0.75rem;
+    font-size: var(--fs-xs);
     font-weight: 600;
     padding: 3px 10px;
     border-radius: 16px;
@@ -1014,7 +1014,7 @@ textarea.import-textarea {
     display: block;
 }
 .plate-label {
-    font-size: 0.7rem;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
     margin-top: 4px;
     overflow: hidden;
@@ -1041,7 +1041,7 @@ textarea.import-textarea {
     border: none;
     color: var(--accent);
     font: inherit;
-    font-size: 0.8rem;
+    font-size: var(--fs-xs);
     cursor: pointer;
 }
 
@@ -1074,7 +1074,7 @@ textarea.import-textarea {
     border-radius: 50%;
     background: var(--accent);
     color: var(--bg-primary);
-    font-size: 0.72rem;
+    font-size: var(--fs-xs);
     font-weight: 700;
     display: flex;
     align-items: center;
@@ -1093,13 +1093,13 @@ textarea.import-textarea {
 
 .connect-step-title {
     font-weight: 600;
-    font-size: 0.85rem;
+    font-size: var(--fs-sm);
     margin-bottom: 6px;
     padding-top: 2px;
 }
 
 .connect-step-hint {
-    font-size: 0.8rem;
+    font-size: var(--fs-xs);
     line-height: 1.55;
     color: var(--text-secondary);
     margin-top: 6px;
@@ -1130,7 +1130,7 @@ textarea.import-textarea {
     flex: 1;
     min-width: 0;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 0.75rem;
+    font-size: var(--fs-xs);
 }
 
 /* ============================================================
@@ -1164,7 +1164,7 @@ textarea.import-textarea {
     display: flex;
     align-items: baseline;
     gap: 8px;
-    font-size: 1.1rem;
+    font-size: var(--fs-lg);
     font-weight: 600;
     margin: 0;
 }
@@ -1184,7 +1184,7 @@ textarea.import-textarea {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 0.8rem;
+    font-size: var(--fs-xs);
     font-weight: 600;
     color: var(--success);
     opacity: 0;
@@ -1254,12 +1254,12 @@ textarea.import-textarea {
 }
 
 .settings-nav-label {
-    font-size: 0.88rem;
+    font-size: var(--fs-sm);
     font-weight: 600;
 }
 
 .settings-nav-hint {
-    font-size: 0.72rem;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
 }
 
@@ -1284,7 +1284,7 @@ textarea.import-textarea {
 }
 
 .settings-page .settings-section-title {
-    font-size: 1.15rem;
+    font-size: var(--fs-lg);
     text-transform: none;
     letter-spacing: 0;
     color: var(--text-primary);
@@ -1296,7 +1296,7 @@ textarea.import-textarea {
 
 .settings-page .settings-section-title .settings-hint {
     flex-basis: 100%;
-    font-size: 0.8rem;
+    font-size: var(--fs-xs);
     font-weight: 400;
     color: var(--text-muted);
 }
