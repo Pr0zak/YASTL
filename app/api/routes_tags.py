@@ -300,6 +300,7 @@ async def normalize_tags(request: Request, dry_run: bool = False):
 
         cursor = await db.execute("SELECT id, name FROM tags")
         rows = [dict(r) for r in await cursor.fetchall()]
+        touched_models: set[int] = set()
         by_name = {r["name"].lower(): r["id"] for r in rows}
 
         # A tag that already looks like a tag: letters and digits, optionally
@@ -348,6 +349,13 @@ async def normalize_tags(request: Request, dry_run: bool = False):
             cleaned = repair_tag(original)
             if cleaned == original.lower():
                 continue
+            if not dry_run:
+                # Remember which models carry this tag before it is renamed,
+                # merged or deleted, so their search entries can be rebuilt.
+                cursor = await db.execute(
+                    "SELECT model_id FROM model_tags WHERE tag_id = ?", (row["id"],)
+                )
+                touched_models.update(r["model_id"] for r in await cursor.fetchall())
 
             if not cleaned:
                 dropped.append(original)
@@ -375,6 +383,9 @@ async def normalize_tags(request: Request, dry_run: bool = False):
                     by_name[cleaned] = row["id"]
 
         if not dry_run:
+            # Tag names are part of the search index.
+            for model_id in touched_models:
+                await update_fts_for_model(db, model_id)
             await db.commit()
 
     return {

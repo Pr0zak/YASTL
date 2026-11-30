@@ -251,6 +251,11 @@ async def apply_auto_tags(db: aiosqlite.Connection, model_id: int) -> int:
         )
         tags_added += 1
 
+    if tags_added:
+        # Tags are part of the search index, so new tags must reach it.
+        from app.database import update_fts_for_model
+
+        await update_fts_for_model(db, model_id)
     return tags_added
 
 

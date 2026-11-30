@@ -46,7 +46,7 @@ from fastapi import (
 from fastapi.responses import Response
 
 from app.api._helpers import _get_db_path, open_db
-from app.database import get_db, get_setting, set_setting
+from app.database import get_db, get_setting, set_setting, update_fts_for_model
 from app.services.importer import (
     MODEL_EXTENSIONS,
     process_imported_file,
@@ -377,6 +377,10 @@ async def _apply_capture_metadata(
                             "(model_id, tag_id, source) VALUES (?, ?, 'auto')",
                             (mid, tag_id),
                         )
+
+            # Name, description and the author tag are all in the search index.
+            for mid in model_ids:
+                await update_fts_for_model(db, mid)
 
             if collection_id:
                 cursor = await db.execute(

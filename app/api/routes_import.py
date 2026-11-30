@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
-from app.database import get_db
+from app.database import get_db, update_fts_for_model
 from app.services.importer import (
     MODEL_EXTENSIONS,
     delete_credentials,
@@ -258,6 +258,8 @@ async def upload_files(
                         f"UPDATE models SET {set_sql} WHERE id = ?",
                         params + [mid],
                     )
+                    # Name and description are indexed for search.
+                    await update_fts_for_model(db, mid)
                 await db.commit()
         except Exception as e:
             logger.warning("Failed to update upload metadata: %s", e)
