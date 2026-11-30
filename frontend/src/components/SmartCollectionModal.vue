@@ -46,10 +46,6 @@ const flatCategories = computed(() => {
     function walk(cats, depth = 0) {
         for (const cat of cats) {
             result.push({ ...cat, depth });
-
-function categoryName(id) {
-    return flatCategories.value.find((c) => c.id === id)?.name || 'Category ' + id;
-}
             if (cat.children && cat.children.length) {
                 walk(cat.children, depth + 1);
             }
@@ -58,6 +54,10 @@ function categoryName(id) {
     walk(props.allCategories);
     return result;
 });
+
+function categoryName(id) {
+    return flatCategories.value.find((c) => c.id === id)?.name || 'Category ' + id;
+}
 
 const availableTags = computed(() => {
     const used = new Set(props.form.rules.tags || []);
