@@ -100,6 +100,9 @@ const {
  * page load. viewerLoading stays local so the template is reactive
  * before the module resolves. */
 const viewerLoading = ref(false);
+// True when every way of showing the model in 3D failed; the panel then
+// offers Retry and Download instead of a blank canvas.
+const viewerFailed = ref(false);
 const viewerProgress = ref(null);   // 0..1 while loading, else null
 const viewerDecimated = ref(false); // showing a decimated preview of a big mesh
 // Meshes above this face count load as a decimated GLB preview (fast,
@@ -1252,7 +1255,15 @@ async function viewModel(model) {
         editName.value = data.name || '';
         editDesc.value = data.description || '';
         editSourceUrl.value = data.source_url || '';
-    }).catch(() => {});
+    }).catch((err) => {
+        if (seq !== viewSeq) return;
+        // A stale link or a model deleted elsewhere: say so instead of
+        // showing an empty panel with a blank viewer.
+        if (String(err && err.message).includes('404')) {
+            closeDetail();
+            showToast('Model not found. It may have been deleted or moved.', 'error');
+        }
+    });
 
     if (needsAwait) await modelPromise;
     if (seq !== viewSeq) return;
@@ -1289,6 +1300,7 @@ async function viewModel(model) {
     }
 
     viewerLoading.value = true;
+    viewerFailed.value = false;
     viewerProgress.value = 0;
     viewerDecimated.value = false;
     viewerClipping.value = false;
@@ -1355,6 +1367,7 @@ async function viewModel(model) {
     if (seq !== viewSeq) return;
     viewerLoading.value = false;
     viewerProgress.value = null;
+    viewerFailed.value = !loaded;
 
     // Auto-show bed overlay if enabled
     if (loaded && bedConfig.enabled) {
@@ -1462,6 +1475,7 @@ async function unlinkVariant(variantId) {
 
 function closeDetail() {
     viewSeq++;
+    viewerFailed.value = false;
     showDetail.value = false;
     syncUrl(false);
     bedVisible.value = false;
@@ -2712,6 +2726,8 @@ function editSmartCollection(col) {
         :selectedModel="selectedModel"
         :showDetail="showDetail"
         :viewerLoading="viewerLoading"
+        :viewerFailed="viewerFailed"
+        @retryViewer="selectedModel && openRelatedModel(selectedModel.id)"
         :viewerProgress="viewerProgress"
         :viewerDecimated="viewerDecimated"
         :navIndex="detailNavPosition.index"

@@ -26,6 +26,7 @@ const props = defineProps({
     selectedModel: { type: Object, default: null },
     showDetail: { type: Boolean, default: false },
     viewerLoading: { type: Boolean, default: false },
+    viewerFailed: { type: Boolean, default: false },
     viewerProgress: { type: Number, default: null },
     viewerDecimated: { type: Boolean, default: false },
     navIndex: { type: Number, default: -1 },
@@ -73,6 +74,7 @@ const props = defineProps({
 
 const emit = defineEmits([
     'close',
+    'retryViewer',
     'update:editName',
     'update:editDesc',
     'update:editSourceUrl',
@@ -460,7 +462,7 @@ onBeforeUnmount(() => {
                     <div id="viewer-container" :class="{ 'viewer-inert': !viewerInteractive }">
                         <!-- Tap-to-interact gate: on touch, keep the canvas inert so the
                              sheet scrolls; tapping activates orbit for this model. -->
-                        <button v-if="!viewerInteractive && !viewerLoading && selectedModel.status !== 'error'"
+                        <button v-if="!viewerInteractive && !viewerLoading && !viewerFailed && selectedModel.status !== 'error'"
                                 class="viewer-tap-gate" @click="viewerInteractive = true">
                             <span class="viewer-tap-pill">Tap to rotate</span>
                         </button>
@@ -482,6 +484,16 @@ onBeforeUnmount(() => {
                             <span v-html="ICONS.cube"></span>
                             <span>3D preview disabled</span>
                             <span class="viewer-error-reason">{{ selectedModel.error_reason || 'This model failed to process' }}</span>
+                        </div>
+                        <!-- Every load path failed: say so and offer a way on -->
+                        <div v-else-if="viewerFailed" class="viewer-error-notice" role="alert">
+                            <span v-html="ICONS.cube"></span>
+                            <span>Couldn't show this model in 3D</span>
+                            <span class="viewer-error-reason">The file may be missing, damaged or in a form the viewer can't read.</span>
+                            <span class="viewer-error-actions">
+                                <button type="button" class="btn btn-secondary btn-sm" @click="emit('retryViewer')">Try again</button>
+                                <a class="btn btn-secondary btn-sm" :href="'/api/models/' + selectedModel.id + '/download'">Download</a>
+                            </span>
                         </div>
                     </div>
                     <!--

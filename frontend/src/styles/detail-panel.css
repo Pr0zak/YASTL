@@ -431,6 +431,12 @@
     max-width: 280px;
 }
 
+.viewer-error-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 4px;
+}
+
 /* ---- Detail Info Sections ---- */
 .info-section {
     margin-bottom: 20px;
