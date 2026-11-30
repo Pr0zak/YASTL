@@ -129,6 +129,32 @@ class TestListModels:
         assert data["total"] == 1
         assert data["models"][0]["name"] == "tagged"
 
+    async def test_filter_by_category_ids_includes_descendants(self, client):
+        """category_ids filters by id and includes child categories."""
+        db_path = client._db_path
+        in_parent = await insert_test_model(db_path, name="parent_m", file_path="/tmp/p.stl")
+        in_child = await insert_test_model(db_path, name="child_m", file_path="/tmp/c.stl")
+        in_other = await insert_test_model(db_path, name="other_m", file_path="/tmp/o.stl")
+        # A second category with the same name must not leak in.
+        async with aiosqlite.connect(db_path) as conn:
+            parent = (await conn.execute(
+                "INSERT INTO categories (name) VALUES ('files')")).lastrowid
+            child = (await conn.execute(
+                "INSERT INTO categories (name, parent_id) VALUES ('sub', ?)", (parent,))).lastrowid
+            other = (await conn.execute(
+                "INSERT INTO categories (name) VALUES ('files')")).lastrowid
+            for mid, cid in ((in_parent, parent), (in_child, child), (in_other, other)):
+                await conn.execute(
+                    "INSERT INTO model_categories (model_id, category_id) VALUES (?, ?)",
+                    (mid, cid),
+                )
+            await conn.commit()
+
+        resp = await client.get(f"/api/models?category_ids={parent}")
+        assert resp.status_code == 200
+        names = {m["name"] for m in resp.json()["models"]}
+        assert names == {"parent_m", "child_m"}
+
 
 @pytest.mark.asyncio
 class TestGetModel:

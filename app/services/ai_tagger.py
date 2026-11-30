@@ -23,7 +23,12 @@ async def suggest_vision_tags(model: dict, vocab: list[str], vocab_mode: str) ->
     model's suggestions against the vocabulary (controlled = existing tags only;
     open = allow up to a couple of new tags).
     """
-    thumb = model.get("thumbnail_path")
+    # thumbnail_path holds a bare filename inside the thumbnail directory;
+    # resolve it before touching the disk (imported here to avoid a cycle:
+    # app.api._helpers imports app.services).
+    from app.api._helpers import resolve_thumbnail
+
+    thumb = resolve_thumbnail(model.get("thumbnail_path"))
     if not thumb or not Path(thumb).is_file():
         return None
     image_bytes = Path(thumb).read_bytes()

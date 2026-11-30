@@ -45,6 +45,7 @@ export function useCollections(showToast, showConfirm) {
             tags: [],
             tagMatch: 'and',
             categories: [],
+            category_ids: [],
             library_id: null,
             favoritesOnly: false,
             duplicatesOnly: false,
@@ -181,6 +182,7 @@ export function useCollections(showToast, showConfirm) {
             smartCollectionForm.rules.tags = rules.tags || [];
             smartCollectionForm.rules.tagMatch = rules.tagMatch || 'and';
             smartCollectionForm.rules.categories = rules.categories || [];
+            smartCollectionForm.rules.category_ids = rules.category_ids || [];
             smartCollectionForm.rules.library_id = rules.library_id || null;
             smartCollectionForm.rules.favoritesOnly = rules.favoritesOnly || false;
             smartCollectionForm.rules.duplicatesOnly = rules.duplicatesOnly || false;
@@ -195,6 +197,7 @@ export function useCollections(showToast, showConfirm) {
             smartCollectionForm.rules.tags = [];
             smartCollectionForm.rules.tagMatch = 'and';
             smartCollectionForm.rules.categories = [];
+            smartCollectionForm.rules.category_ids = [];
             smartCollectionForm.rules.library_id = null;
             smartCollectionForm.rules.favoritesOnly = false;
             smartCollectionForm.rules.duplicatesOnly = false;
@@ -217,6 +220,7 @@ export function useCollections(showToast, showConfirm) {
             if (smartCollectionForm.rules.tagMatch === 'or') rules.tagMatch = 'or';
         }
         if (smartCollectionForm.rules.categories.length > 0) rules.categories = [...smartCollectionForm.rules.categories];
+        if (smartCollectionForm.rules.category_ids.length > 0) rules.category_ids = [...smartCollectionForm.rules.category_ids];
         if (smartCollectionForm.rules.library_id) rules.library_id = smartCollectionForm.rules.library_id;
         if (smartCollectionForm.rules.favoritesOnly) rules.favoritesOnly = true;
         if (smartCollectionForm.rules.duplicatesOnly) rules.duplicatesOnly = true;

@@ -151,6 +151,23 @@ class Scanner:
         update_only: bool = False,
         library_id: int | None = None,
     ) -> dict:
+        """Run a scan, always clearing the scanning state afterwards.
+
+        Without the ``finally`` an exception early in a scan (a database error,
+        an unreadable library) left ``is_scanning`` set, and every later scan
+        request was refused as "already running" until the service restarted.
+        """
+        try:
+            return await self._run_scan_body(update_only, library_id)
+        finally:
+            self.is_scanning = False
+            self._cancel_requested = False
+
+    async def _run_scan_body(
+        self,
+        update_only: bool,
+        library_id: int | None,
+    ) -> dict:
         """Core scanning logic executed under the lock."""
         self.is_scanning = True
         self.total_files = 0

@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 import aiosqlite
 
 from app.api._helpers import open_db
+from app.api._filters import category_clause
 
 logger = logging.getLogger("yastl")
 
@@ -59,16 +60,11 @@ def _build_smart_count_query(
             params.extend(tags)
             params.append(len(tags))
 
-    if rules.get("categories"):
-        cats = rules["categories"]
-        placeholders = ",".join("?" for _ in cats)
-        where.append(
-            f"m.id IN ("
-            f"SELECT mc.model_id FROM model_categories mc "
-            f"JOIN categories c ON c.id = mc.category_id "
-            f"WHERE c.name IN ({placeholders}))"
-        )
-        params.extend(cats)
+    cat_ids = [int(i) for i in (rules.get("category_ids") or []) if str(i).lstrip("-").isdigit()]
+    cat_clause = category_clause(cat_ids, rules.get("categories") or [])
+    if cat_clause:
+        where.append(cat_clause[0])
+        params.extend(cat_clause[1])
 
     if rules.get("favoritesOnly"):
         where.append("m.id IN (SELECT f.model_id FROM favorites f)")

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from app.config import settings
 from app.services import zip_handler
+from app.api._filters import category_clause, parse_id_list
 from app.api._helpers import (
     open_db,
     enrich_models_page,
@@ -47,6 +48,10 @@ async def list_models(
     tags: str | None = Query(default=None),
     category: str | None = Query(default=None),
     categories: str | None = Query(default=None),
+    category_ids: str | None = Query(
+        default=None,
+        description="Comma-separated category ids; descendants are included.",
+    ),
     collection: int | None = Query(default=None),
     favorites_only: bool = Query(default=False),
     duplicates_only: bool = Query(default=False),
@@ -137,17 +142,11 @@ async def list_models(
                 params.extend(tag_list)
                 params.append(len(tag_list))
 
-        # Multi-category filter (OR logic — model in ANY category)
-        if category_list:
-            cat_placeholders = ", ".join("?" for _ in category_list)
-            where_clauses.append(
-                f"""m.id IN (
-                    SELECT mc.model_id FROM model_categories mc
-                    JOIN categories c ON c.id = mc.category_id
-                    WHERE c.name IN ({cat_placeholders})
-                )"""
-            )
-            params.extend(category_list)
+        # Multi-category filter (OR logic, ids preferred, subtree included)
+        cat_clause = category_clause(parse_id_list(category_ids), category_list)
+        if cat_clause:
+            where_clauses.append(cat_clause[0])
+            params.extend(cat_clause[1])
 
         # Collection filter
         if collection is not None:

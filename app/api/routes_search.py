@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query, Request
 import aiosqlite
 
 from app.api._helpers import open_db, enrich_models_page
+from app.api._filters import category_clause, parse_id_list
 
 from app.api.routes_models import _zip_display_name
 
@@ -162,12 +163,7 @@ async def search_models(
     if categories:
         cat_list = [c.strip() for c in categories.split(",") if c.strip()]
 
-    cat_id_list: list[int] = []
-    if category_ids:
-        for part in category_ids.split(","):
-            part = part.strip()
-            if part.lstrip("-").isdigit():
-                cat_id_list.append(int(part))
+    cat_id_list = parse_id_list(category_ids)
 
     async with open_db(db_path) as db:
         db.row_factory = aiosqlite.Row
@@ -234,41 +230,12 @@ async def search_models(
                 params.extend(tag_list)
                 params.append(len(tag_list))
 
-        # Category filter: model in ANY of the specified categories.
-        #
-        # Prefer ids. Category names are not unique — this library has 42
-        # duplicated names and "files" exists as 59 separate rows, a by-product
-        # of the "<zip stem>_files" convention the scanner uses — so a name
-        # filter unions every branch that happens to share a label, which is
-        # why drilling into a chess set returned pegboard brackets. Matching on
-        # ids and expanding the subtree in SQL also reaches categories deeper
-        # than the sidebar can render.
-        if cat_id_list:
-            id_placeholders = ", ".join("?" for _ in cat_id_list)
-            where_clauses.append(
-                f"""m.id IN (
-                    WITH RECURSIVE subtree(id) AS (
-                        SELECT id FROM categories WHERE id IN ({id_placeholders})
-                        UNION
-                        SELECT c.id FROM categories c
-                        JOIN subtree s ON c.parent_id = s.id
-                    )
-                    SELECT mc.model_id FROM model_categories mc
-                    JOIN subtree ON subtree.id = mc.category_id
-                )"""
-            )
-            params.extend(cat_id_list)
-        elif cat_list:
-            # Retained so saved searches and shared links keep working.
-            cat_placeholders = ", ".join("?" for _ in cat_list)
-            where_clauses.append(
-                f"""m.id IN (
-                    SELECT mc.model_id FROM model_categories mc
-                    JOIN categories c ON c.id = mc.category_id
-                    WHERE c.name IN ({cat_placeholders})
-                )"""
-            )
-            params.extend(cat_list)
+        # Category filter: model in ANY of the specified categories (ids
+        # preferred, subtree included; see _filters.category_clause).
+        cat_clause = category_clause(cat_id_list, cat_list)
+        if cat_clause:
+            where_clauses.append(cat_clause[0])
+            params.extend(cat_clause[1])
 
         # Library filter
         if library_id is not None:

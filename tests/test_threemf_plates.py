@@ -148,3 +148,14 @@ class TestPlateGlb:
         # object ids that don't exist -> falls back to the whole model, still GLB
         glb = build_plate_glb(p, [999])
         assert glb[:4] == b"glTF"
+
+
+def test_plate_cache_entry_survives_eviction(tmp_path):
+    """Plate GLBs carry the cache version tag, so eviction keeps them."""
+    from app.api.routes_model_files import _evict_glb_cache
+    from app.services.preview import plate_cache_name
+
+    entry = tmp_path / plate_cache_name(7, 0)
+    entry.write_bytes(b"glb")
+    _evict_glb_cache(str(tmp_path))
+    assert entry.exists()

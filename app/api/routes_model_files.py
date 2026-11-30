@@ -412,14 +412,23 @@ async def regenerate_model_thumbnail(request: Request, model_id: int):
     thumb_mode = await get_setting("thumbnail_mode", "solid")
     thumb_quality = await get_setting("thumbnail_quality", "fast")
 
-    thumb_filename: str | None = await asyncio.to_thread(
-        thumbnail.generate_thumbnail,
-        actual_path,
-        thumbnail_path,
-        model_id,
-        thumb_mode,
-        thumb_quality,
-    )
+    # Rendering loads the whole mesh with trimesh, so it belongs in the worker
+    # process like every other CPU job: run in a thread it held the GIL in the
+    # web process and stalled every other request for the duration.
+    try:
+        thumb_filename: str | None = await run_cpu_job(
+            thumbnail.generate_thumbnail,
+            actual_path,
+            thumbnail_path,
+            model_id,
+            thumb_mode,
+            thumb_quality,
+        )
+    except Exception as e:  # noqa: BLE001 - timeout or a crashed worker
+        logger.warning("Thumbnail regeneration failed for model %s: %s", model_id, e)
+        raise HTTPException(
+            status_code=503, detail="Thumbnail worker failed; try again"
+        )
 
     if thumb_filename is None:
         raise HTTPException(
@@ -804,7 +813,7 @@ async def serve_plate_thumbnail(request: Request, model_id: int, plate_index: in
 @router.get("/{model_id}/plates/{plate_index}/glb")
 async def serve_plate_glb(request: Request, model_id: int, plate_index: int):
     """Serve a decimated GLB of a single build plate (its objects only)."""
-    from app.services.preview import build_plate_glb
+    from app.services.preview import build_plate_glb, plate_cache_name
     from app.services.threemf_plates import inspect_3mf
 
     model = await _model_row(request, model_id)
@@ -820,7 +829,7 @@ async def serve_plate_glb(request: Request, model_id: int, plate_index: int):
         str(settings.MODEL_LIBRARY_THUMBNAIL_PATH), "preview_cache"
     )
     os.makedirs(cache_dir, exist_ok=True)
-    cache_path = os.path.join(cache_dir, f"plate_{model_id}_{plate_index}.glb")
+    cache_path = os.path.join(cache_dir, plate_cache_name(model_id, plate_index))
 
     if os.path.exists(cache_path):
         try:
