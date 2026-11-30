@@ -82,8 +82,9 @@ export function useModelDetail({
     function fetchRelatedTags(modelId, seq) {
         apiGetRelatedTags(modelId).then(data => {
             if (seq !== undefined && seq !== viewSeq) return;
+            if (!isOpenModel(modelId)) return;
             relatedTags.value = data.suggestions || [];
-        }).catch(() => { relatedTags.value = []; });
+        }).catch(() => { if (isOpenModel(modelId)) relatedTags.value = []; });
     }
 
     // Editable field state
@@ -106,10 +107,12 @@ export function useModelDetail({
 
     async function fetchTagSuggestions() {
         if (!selectedModel.value) return;
+        const id = selectedModel.value.id;
         tagSuggestionsLoading.value = true;
         tagSuggestions.value = [];
         try {
-            const data = await apiSuggestTags(selectedModel.value.id);
+            const data = await apiSuggestTags(id);
+            if (!isOpenModel(id)) return;
             tagSuggestions.value = data.suggestions || [];
         } catch (e) {
             console.error('fetchTagSuggestions error:', e);
@@ -119,14 +122,27 @@ export function useModelDetail({
     }
 
     async function applyTagSuggestion(tag) {
+        const id = selectedModel.value?.id;
         newTagInput.value = tag;
         await addTag();
+        if (!isOpenModel(id)) return;
         tagSuggestions.value = tagSuggestions.value.filter(t => t !== tag);
     }
 
     // Monotonic token: rapid open/close/open leaves async work from the
     // previous model in flight — stale callbacks must not touch the panel.
     let viewSeq = 0;
+
+    /**
+     * True while the model with this id is still the one open in the panel.
+     * Work started from the panel checks it after every await: by then the
+     * user may have arrowed to another model, opened a related one or closed
+     * the panel, and a late response must not land on what they see now.
+     * Writes keyed by id elsewhere (the grid card, the tag list) still run.
+     */
+    function isOpenModel(id) {
+        return id != null && selectedModel.value?.id === id;
+    }
 
     async function viewModel(model) {
         const seq = ++viewSeq;
@@ -224,7 +240,7 @@ export function useModelDetail({
                 variantCandidates.value = data.candidates || [];
             }
         } catch {
-            variantCandidates.value = [];
+            if (isOpenModel(targetId)) variantCandidates.value = [];
         } finally {
             variantSearching.value = false;
         }
@@ -242,12 +258,15 @@ export function useModelDetail({
 
     async function linkVariant(variantId) {
         if (!selectedModel.value) return;
+        const id = selectedModel.value.id;
         try {
-            const updated = await apiLinkVariant(selectedModel.value.id, variantId);
-            selectedModel.value = enrichWithSmartCollections(updated);
-            variantQuery.value = '';
-            variantCandidates.value = [];
-            variantPickerOpen.value = false;
+            const updated = await apiLinkVariant(id, variantId);
+            if (isOpenModel(id)) {
+                selectedModel.value = enrichWithSmartCollections(updated);
+                variantQuery.value = '';
+                variantCandidates.value = [];
+                variantPickerOpen.value = false;
+            }
             showToast('Variant linked', 'success');
         } catch (e) {
             showToast(e.message || 'Failed to link variant', 'error');
@@ -256,9 +275,10 @@ export function useModelDetail({
 
     async function unlinkVariant(variantId) {
         if (!selectedModel.value) return;
+        const id = selectedModel.value.id;
         try {
-            const updated = await apiUnlinkVariant(selectedModel.value.id, variantId);
-            selectedModel.value = enrichWithSmartCollections(updated);
+            const updated = await apiUnlinkVariant(id, variantId);
+            if (isOpenModel(id)) selectedModel.value = enrichWithSmartCollections(updated);
             showToast('Variant unlinked', 'success');
         } catch (e) {
             showToast(e.message || 'Failed to unlink variant', 'error');
@@ -286,10 +306,13 @@ export function useModelDetail({
         const tag = newTagInput.value.trim();
         if (!tag || !selectedModel.value) return;
         try {
-            const updated = await apiAddTagsToModel(selectedModel.value.id, [tag]);
-            selectedModel.value = updated;
+            const id = selectedModel.value.id;
+            const updated = await apiAddTagsToModel(id, [tag]);
+            if (isOpenModel(id)) {
+                selectedModel.value = updated;
+                newTagInput.value = '';
+            }
             updateModelInList(updated);
-            newTagInput.value = '';
             fetchTags();
             fetchRelatedTags(updated.id);
             showToast(`Tag "${tag}" added`);
@@ -300,9 +323,10 @@ export function useModelDetail({
 
     async function clearAutoTags() {
         if (!selectedModel.value) return;
+        const id = selectedModel.value.id;
         try {
-            const data = await apiClearAutoTags(selectedModel.value.id);
-            selectedModel.value = data.model;
+            const data = await apiClearAutoTags(id);
+            if (isOpenModel(id)) selectedModel.value = data.model;
             updateModelInList(data.model);
             fetchTags();
             showToast(`Removed ${data.removed} auto tag${data.removed === 1 ? '' : 's'}`, 'success');
@@ -314,10 +338,11 @@ export function useModelDetail({
     const aiTagging = ref(false);
     async function aiTagModel() {
         if (!selectedModel.value) return;
+        const id = selectedModel.value.id;
         aiTagging.value = true;
         try {
-            const data = await apiAiTagModel(selectedModel.value.id);
-            selectedModel.value = data.model;
+            const data = await apiAiTagModel(id);
+            if (isOpenModel(id)) selectedModel.value = data.model;
             updateModelInList(data.model);
             fetchTags();
             const n = data.result?.tags_added || 0;
@@ -332,14 +357,19 @@ export function useModelDetail({
 
     async function removeTag(tagName) {
         if (!selectedModel.value) return;
+        const id = selectedModel.value.id;
         try {
-            await apiRemoveTagFromModel(selectedModel.value.id, tagName);
-            selectedModel.value.tags = (selectedModel.value.tags || []).filter(
-                (t) => t !== tagName
-            );
-            updateModelInList(selectedModel.value);
+            await apiRemoveTagFromModel(id, tagName);
+            // The tag list below is the open model's; if the user moved on,
+            // filtering it would strip a same-named tag from another model.
+            if (isOpenModel(id)) {
+                selectedModel.value.tags = (selectedModel.value.tags || []).filter(
+                    (t) => t !== tagName
+                );
+                updateModelInList(selectedModel.value);
+            }
             fetchTags();
-            fetchRelatedTags(selectedModel.value.id);
+            fetchRelatedTags(id);
         } catch (err) {
             showToast('Failed to remove tag', 'error');
         }
@@ -349,16 +379,20 @@ export function useModelDetail({
         if (!modelId) return;
         try {
             const updated = await apiUpdateModel(modelId, data);
-            selectedModel.value = updated;
-            editName.value = updated.name || '';
-            editDesc.value = updated.description || '';
-            editSourceUrl.value = updated.source_url || '';
-            editLicense.value = updated.license || '';
+            if (isOpenModel(modelId)) {
+                selectedModel.value = updated;
+                editName.value = updated.name || '';
+                editDesc.value = updated.description || '';
+                editSourceUrl.value = updated.source_url || '';
+                editLicense.value = updated.license || '';
+            }
             updateModelInList(updated);
             showToast('Model updated');
         } catch (err) {
             showToast(err.message || 'Failed to update model', 'error');
         }
+        // The edit flags are the panel's; another model's edit may be open now.
+        if (!isOpenModel(modelId)) return;
         isEditingName.value = false;
         isEditingDesc.value = false;
         isEditingSourceUrl.value = false;
@@ -378,7 +412,7 @@ export function useModelDetail({
         })) return;
         try {
             const updated = await apiRenameModelFile(model.id);
-            selectedModel.value = updated;
+            if (isOpenModel(model.id)) selectedModel.value = updated;
             updateModelInList(updated);
             showToast('File renamed');
         } catch (e) {
@@ -394,7 +428,7 @@ export function useModelDetail({
             await apiRegenerateThumbnail(model.id);
             // Refresh model data to get new thumbnail info
             const updated = await apiGetModel(model.id);
-            selectedModel.value = updated;
+            if (isOpenModel(model.id)) selectedModel.value = updated;
             updateModelInList(updated);
             showToast('Thumbnail regenerated');
         } catch (e) {
@@ -430,7 +464,7 @@ export function useModelDetail({
             const result = await apiDeleteModel(model.id);
             models.value = models.value.filter((m) => m.id !== model.id);
             pagination.total = Math.max(0, pagination.total - 1);
-            if (showDetail.value) closeDetail();
+            if (showDetail.value && isOpenModel(model.id)) closeDetail();
             showToast(result.file_deleted ? 'Model and file deleted from disk' : 'Model removed from library');
         } catch (err) {
             showToast(err.message || 'Failed to delete model', 'error');
@@ -514,11 +548,15 @@ export function useModelDetail({
         return { index: list.findIndex((m) => m.id === selectedModel.value.id), total: list.length };
     });
 
-    async function applyPrintResult(data) {
-        if (!selectedModel.value) return;
-        selectedModel.value.print_count = data.print_count;
-        selectedModel.value.last_printed_at = data.last_printed_at;
-        const gridModel = models.value.find((m) => m.id === selectedModel.value.id);
+    async function applyPrintResult(data, modelId = selectedModel.value?.id) {
+        if (modelId == null) return;
+        // The panel's copy only while that model is still open; the grid card
+        // by id either way.
+        if (isOpenModel(modelId)) {
+            selectedModel.value.print_count = data.print_count;
+            selectedModel.value.last_printed_at = data.last_printed_at;
+        }
+        const gridModel = models.value.find((m) => m.id === modelId);
         if (gridModel) {
             gridModel.print_count = data.print_count;
             gridModel.last_printed_at = data.last_printed_at;
@@ -533,6 +571,7 @@ export function useModelDetail({
         const is3mf = (model.file_format || '').toLowerCase() === '3mf';
         if ((model.plate_count || 0) > 1 || is3mf) {
             const data = await apiGetModelPlates(model.id);
+            if (!isOpenModel(model.id)) return;
             modelPlates.value = data.plates || [];
         }
     }
@@ -541,14 +580,16 @@ export function useModelDetail({
     async function loadPrintHistory(modelId) {
         if (!modelId) { printHistory.value = []; return; }
         const { ok, data } = await apiListPrints(modelId);
+        if (!isOpenModel(modelId)) return;
         printHistory.value = ok ? (data.prints || []) : [];
     }
 
     async function logPrint(details = null) {
         if (!selectedModel.value) return;
+        const id = selectedModel.value.id;
         try {
-            applyPrintResult(await apiLogPrint(selectedModel.value.id, details));
-            await loadPrintHistory(selectedModel.value.id);
+            applyPrintResult(await apiLogPrint(id, details), id);
+            await loadPrintHistory(id);
             if (details && details.filament_id) await refreshFilaments();
             showToast('Marked as printed', 'success');
         } catch {
@@ -558,9 +599,10 @@ export function useModelDetail({
 
     async function undoPrint() {
         if (!selectedModel.value) return;
+        const id = selectedModel.value.id;
         try {
-            applyPrintResult(await apiUndoPrint(selectedModel.value.id));
-            await loadPrintHistory(selectedModel.value.id);
+            applyPrintResult(await apiUndoPrint(id), id);
+            await loadPrintHistory(id);
             await refreshFilaments();
         } catch {
             showToast('Failed to undo print', 'error');
@@ -569,18 +611,19 @@ export function useModelDetail({
 
     async function deletePrintEntry(printId) {
         if (!selectedModel.value) return;
+        const id = selectedModel.value.id;
         const { ok } = await apiDeletePrint(printId);
         if (!ok) { showToast('Failed to delete print', 'error'); return; }
         try {
-            const fresh = await apiGetModel(selectedModel.value.id);
+            const fresh = await apiGetModel(id);
             if (fresh) {
                 applyPrintResult({
                     print_count: fresh.print_count,
                     last_printed_at: fresh.last_printed_at,
-                });
+                }, id);
             }
         } catch { /* ignore refetch failure */ }
-        await loadPrintHistory(selectedModel.value.id);
+        await loadPrintHistory(id);
         await refreshFilaments();
     }
 

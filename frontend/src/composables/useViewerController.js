@@ -243,21 +243,27 @@ export function useViewerController({ getModel, getTheme, bedConfig, showToast }
         const fmt = (model.file_format || '').toLowerCase();
         const nativeFormats = ['stl', 'obj', 'gltf', 'glb', 'ply', '3mf'];
         if (!nativeFormats.includes(fmt)) return;
+        // A load superseded by another model returns normally, so check the
+        // panel still shows this model before touching the viewer's state.
+        const isCurrent = () => getModel()?.id === model.id;
         viewerLoading.value = true;
         viewerProgress.value = 0;
         try {
             await loadModel(`/api/models/${model.id}/file`, fmt, {
                 flat: true,
-                onProgress: (f) => { viewerProgress.value = f; },
+                onProgress: (f) => { if (isCurrent()) viewerProgress.value = f; },
             });
+            if (!isCurrent()) return;
             viewerDecimated.value = false;
             resyncViewerTools();
         } catch (err) {
             console.error('Full-resolution load failed:', err);
-            showToast('Could not load full resolution', 'error');
+            if (isCurrent()) showToast('Could not load full resolution', 'error');
         } finally {
-            viewerLoading.value = false;
-            viewerProgress.value = null;
+            if (isCurrent()) {
+                viewerLoading.value = false;
+                viewerProgress.value = null;
+            }
         }
     }
 
@@ -269,19 +275,25 @@ export function useViewerController({ getModel, getTheme, bedConfig, showToast }
         viewerLoading.value = true;
         viewerProgress.value = 0;
         const id = current.id;
+        // As in loadFullResolution: the model may have changed by the time
+        // the load settles.
+        const isCurrent = () => getModel()?.id === id;
         const url = index === null
             ? `/api/models/${id}/file/glb`
             : `/api/models/${id}/plates/${index}/glb`;
         try {
-            await loadModel(url, 'glb', { onProgress: (f) => { viewerProgress.value = f; } });
+            await loadModel(url, 'glb', { onProgress: (f) => { if (isCurrent()) viewerProgress.value = f; } });
+            if (!isCurrent()) return;
             viewerDecimated.value = true;
             resyncViewerTools();
         } catch (err) {
-            showToast('Failed to load plate', 'error');
+            if (isCurrent()) showToast('Failed to load plate', 'error');
             console.error('plate load error', err);
         } finally {
-            viewerLoading.value = false;
-            viewerProgress.value = null;
+            if (isCurrent()) {
+                viewerLoading.value = false;
+                viewerProgress.value = null;
+            }
         }
     }
 
