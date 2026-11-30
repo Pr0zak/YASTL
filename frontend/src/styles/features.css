@@ -1003,7 +1003,7 @@ textarea.import-textarea {
     flex-shrink: 0;
 }
 .viewer-plate-chip:hover { color: var(--text-primary); }
-.viewer-plate-chip.active { background: var(--accent); color: #fff; }
+.viewer-plate-chip.active { background: var(--accent-solid); color: #fff; }
 .plate-thumb {
     width: 100%;
     aspect-ratio: 1;
@@ -1366,4 +1366,10 @@ textarea.import-textarea {
     .settings-page.is-showing .settings-content {
         display: block;
     }
+}
+
+/* The option buttons wrap real radio inputs; show their keyboard focus. */
+.thumbnail-mode-option:has(input:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
 }

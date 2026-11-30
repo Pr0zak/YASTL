@@ -20,13 +20,13 @@
 }
 
 .btn-primary {
-    background: var(--accent);
+    background: var(--accent-solid);
     color: #fff;
 }
 
 .btn-primary:hover,
 .btn-primary:active {
-    background: var(--accent-hover);
+    background: var(--accent-solid-hover);
     box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
@@ -187,7 +187,7 @@
 }
 
 .tag-chip .tag-remove:hover {
-    background: var(--accent);
+    background: var(--accent-solid);
     color: #fff;
 }
 

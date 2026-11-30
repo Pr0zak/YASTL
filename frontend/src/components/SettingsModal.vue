@@ -315,30 +315,28 @@ function timeAgo(dateStr) {
 
                     <div style="display:flex;gap:8px;margin-bottom:12px">
                         <label class="thumbnail-mode-option" style="flex:0;padding:6px 14px"
-                               :class="{ active: colorTheme === 'default' }"
-                               @click="emit('setColorTheme', 'default')">
-                            <input type="radio" name="colorTheme" value="default" :checked="colorTheme === 'default'" style="display:none">
+                               :class="{ active: colorTheme === 'default' }">
+                            <input type="radio" name="colorTheme" value="default" :checked="colorTheme === 'default'" class="visually-hidden" @change="emit('setColorTheme', 'default')">
                             Dark
                         </label>
                         <label class="thumbnail-mode-option" style="flex:0;padding:6px 14px"
-                               :class="{ active: colorTheme === 'light' }"
-                               @click="emit('setColorTheme', 'light')">
-                            <input type="radio" name="colorTheme" value="light" :checked="colorTheme === 'light'" style="display:none">
+                               :class="{ active: colorTheme === 'light' }">
+                            <input type="radio" name="colorTheme" value="light" :checked="colorTheme === 'light'" class="visually-hidden" @change="emit('setColorTheme', 'light')">
                             Light
                         </label>
                     </div>
 
                     <div class="settings-section-desc">Thumbnail rendering mode</div>
                     <div class="thumbnail-mode-options">
-                        <label class="thumbnail-mode-option" :class="{ active: thumbnailMode === 'wireframe' }" @click="emit('setThumbnailMode', 'wireframe')">
-                            <input type="radio" name="thumbnailMode" value="wireframe" :checked="thumbnailMode === 'wireframe'">
+                        <label class="thumbnail-mode-option" :class="{ active: thumbnailMode === 'wireframe' }">
+                            <input type="radio" name="thumbnailMode" value="wireframe" :checked="thumbnailMode === 'wireframe'" @change="emit('setThumbnailMode', 'wireframe')">
                             <div class="thumbnail-mode-info">
                                 <div class="thumbnail-mode-label">Wireframe</div>
                                 <div class="thumbnail-mode-desc">Edges and outlines only</div>
                             </div>
                         </label>
-                        <label class="thumbnail-mode-option" :class="{ active: thumbnailMode === 'solid' }" @click="emit('setThumbnailMode', 'solid')">
-                            <input type="radio" name="thumbnailMode" value="solid" :checked="thumbnailMode === 'solid'">
+                        <label class="thumbnail-mode-option" :class="{ active: thumbnailMode === 'solid' }">
+                            <input type="radio" name="thumbnailMode" value="solid" :checked="thumbnailMode === 'solid'" @change="emit('setThumbnailMode', 'solid')">
                             <div class="thumbnail-mode-info">
                                 <div class="thumbnail-mode-label">Solid</div>
                                 <div class="thumbnail-mode-desc">Filled faces with lighting</div>
@@ -442,15 +440,13 @@ function timeAgo(dateStr) {
                     <div class="settings-shape-row">
                         <span class="form-label" style="margin-bottom:0">Shape:</span>
                         <label class="thumbnail-mode-option" style="flex:0;padding:6px 14px"
-                               :class="{ active: bedConfig.shape === 'rectangular' }"
-                               @click="emit('updateBedConfig', 'shape', 'rectangular')">
-                            <input type="radio" name="bedShape" value="rectangular" :checked="bedConfig.shape === 'rectangular'" style="display:none">
+                               :class="{ active: bedConfig.shape === 'rectangular' }">
+                            <input type="radio" name="bedShape" value="rectangular" :checked="bedConfig.shape === 'rectangular'" class="visually-hidden" @change="emit('updateBedConfig', 'shape', 'rectangular')">
                             Rectangular
                         </label>
                         <label class="thumbnail-mode-option" style="flex:0;padding:6px 14px"
-                               :class="{ active: bedConfig.shape === 'circular' }"
-                               @click="emit('updateBedConfig', 'shape', 'circular')">
-                            <input type="radio" name="bedShape" value="circular" :checked="bedConfig.shape === 'circular'" style="display:none">
+                               :class="{ active: bedConfig.shape === 'circular' }">
+                            <input type="radio" name="bedShape" value="circular" :checked="bedConfig.shape === 'circular'" class="visually-hidden" @change="emit('updateBedConfig', 'shape', 'circular')">
                             Circular
                         </label>
                     </div>

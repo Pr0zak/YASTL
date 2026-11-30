@@ -102,7 +102,10 @@ onBeforeUnmount(() => {
 
     <!-- `open` drives the phone drawer (a fixed panel parked off-screen);
          `collapsed` is the desktop width-zero state. Both are needed. -->
-    <aside class="sidebar" :class="{ open: sidebarOpen, collapsed: !sidebarOpen }" aria-label="Collections">
+    <!-- A closed sidebar is 0px wide but its rows were still in the tab order
+         and the accessibility tree; inert takes them out of both. -->
+    <aside class="sidebar" :class="{ open: sidebarOpen, collapsed: !sidebarOpen }" aria-label="Collections"
+           :inert="!sidebarOpen || undefined">
 
         <div class="sidebar-section">
             <div class="sb-label">Library</div>
