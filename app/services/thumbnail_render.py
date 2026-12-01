@@ -30,7 +30,10 @@ WIREFRAME_PADDING = 20
 
 # Solid rendering settings
 SOLID_BG_COLOR = (45, 45, 48)
-SOLID_BASE_COLOR = np.array([96, 196, 186], dtype=np.float64)  # teal accent (#2ec4b6 family)
+# Neutral "filament grey" (#aab0b9). Thumbnails used the teal accent, which
+# made the whole grid one teal wallpaper and left teal no room to mean
+# action or selection. A mid grey reads on both the dark and light themes.
+SOLID_BASE_COLOR = np.array([170, 176, 185], dtype=np.float64)
 SOLID_AMBIENT = 0.25
 SOLID_DIFFUSE = 0.75
 SOLID_LIGHT_DIR = np.array([0.3, 0.8, 0.5])  # normalised at use-time

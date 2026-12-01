@@ -61,7 +61,9 @@ export function useViewer() {
      *  PBR + the scene's RoomEnvironment IBL gives surface definition that
      *  the previous Phong material lacked under ACES tone mapping. */
     const DEFAULT_MATERIAL = new THREE.MeshStandardMaterial({
-        color: 0x2ec4b6,
+        // Neutral filament grey, matching the thumbnails; teal is reserved
+        // for actions and selection.
+        color: 0xaab0b9,
         roughness: 0.62,
         metalness: 0.0,
         envMapIntensity: 0.5,
@@ -731,7 +733,7 @@ export function useViewer() {
     function pointsFromGeometry(geom) {
         const hasColor = !!geom.getAttribute('color');
         const material = new THREE.PointsMaterial({
-            color: hasColor ? 0xffffff : 0x2ec4b6,
+            color: hasColor ? 0xffffff : 0xaab0b9,
             vertexColors: hasColor,
             size: 2,
             sizeAttenuation: false,
