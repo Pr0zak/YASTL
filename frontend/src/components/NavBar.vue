@@ -8,7 +8,6 @@ import { ICONS } from '../icons.js';
 const props = defineProps({
     searchQuery: { type: String, default: '' },
     scanStatus: { type: Object, required: true },
-    queueCount: { type: Number, default: 0 },
     systemStatus: { type: Object, required: true },
     selectionMode: { type: Boolean, default: false },
     sidebarOpen: { type: Boolean, default: false },
@@ -22,7 +21,6 @@ const emit = defineEmits([
     'toggleSelectionMode',
     'openStats',
     'openFilament',
-    'openQueue',
     'searchInput',
     'clearSearch',
     'quickScan',
@@ -44,7 +42,6 @@ function onSearchInput(e) {
 // names only appeared as hover tooltips — which a touch screen never shows.
 const MENU_ACTIONS = [
     { key: 'scan', label: 'Check for new files', icon: 'refresh', event: 'quickScan' },
-    { key: 'queue', label: 'Print queue', icon: 'queue', event: 'openQueue' },
     { key: 'filament', label: 'Filament', icon: 'spool', event: 'openFilament' },
     { key: 'select', label: 'Select models', icon: 'select', event: 'toggleSelectionMode' },
     { key: 'stats', label: 'Library stats', icon: 'stats', event: 'openStats', phoneOnly: true },
@@ -150,7 +147,6 @@ onBeforeUnmount(() => {
                         aria-haspopup="menu" :aria-expanded="String(navOverflowOpen)"
                         title="More" aria-label="More">
                     <span v-html="ICONS.dots"></span>
-                    <span v-if="queueCount" class="nav-badge" aria-hidden="true">{{ queueCount }}</span>
                 </button>
                 <div v-if="navOverflowOpen" class="nav-overflow-menu" role="menu">
                     <button v-for="a in MENU_ACTIONS" :key="a.key"
@@ -164,7 +160,6 @@ onBeforeUnmount(() => {
                             <template v-else-if="a.key === 'select' && selectionMode">Stop selecting</template>
                             <template v-else>{{ a.label }}</template>
                         </span>
-                        <span v-if="a.key === 'queue' && queueCount" class="nav-overflow-count">{{ queueCount }}</span>
                         <span v-if="a.key === 'stats'" class="status-dot status-dot-inline" :class="statusDotClass(props.systemStatus.health)"></span>
                     </button>
                     <a class="nav-overflow-item nav-overflow-link" role="menuitem"
