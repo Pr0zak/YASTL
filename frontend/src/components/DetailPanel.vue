@@ -5,7 +5,7 @@
  */
 import { computed, ref, reactive, watch, onBeforeUnmount } from 'vue';
 import { ICONS } from '../icons.js';
-import { formatFileSize, formatNumber, formatDimensions, formatDate } from '../search.js';
+import { formatFileSize, formatNumber, formatDimensions } from '../search.js';
 import { parseTag, tagColorStyle } from '../tags.js';
 import { formatDescription } from '../description.js';
 
@@ -54,8 +54,6 @@ const props = defineProps({
     allTags: { type: Array, default: () => [] },
     allCategories: { type: Array, default: () => [] },
     collections: { type: Array, default: () => [] },
-    printHistory: { type: Array, default: () => [] },
-    filaments: { type: Array, default: () => [] },
     modelPlates: { type: Array, default: () => [] },
     activePlate: { type: Number, default: null },
     aiEnabled: { type: Boolean, default: false },
@@ -123,9 +121,6 @@ const emit = defineEmits([
     'setClipPosition',
     'toggleOrtho',
     'toggleMeasuring',
-    'logPrint',
-    'undoPrint',
-    'deletePrint',
     'addToQueue',
     'selectPlate',
     'clearAutoTags',
@@ -191,21 +186,6 @@ onBeforeUnmount(() => {
     document.removeEventListener('pointerdown', onOverflowOutside, true);
     document.removeEventListener('keydown', onOverflowKey, true);
 });
-
-// Log-with-details form state (Print History)
-const showPrintForm = ref(false);
-const printForm = reactive({ quantity: 1, location: '', filament_id: null, grams_used: null });
-function resetPrintForm() {
-    showPrintForm.value = false;
-    printForm.quantity = 1;
-    printForm.location = '';
-    printForm.filament_id = null;
-    printForm.grams_used = null;
-}
-function submitPrintForm() {
-    emit('logPrint', { ...printForm });
-    resetPrintForm();
-}
 
 const docsCount = computed(() => {
     const d = props.modelDocs;
@@ -871,65 +851,6 @@ onBeforeUnmount(() => {
                                 </div>
                             </div>
 
-                            <!-- Print tracking -->
-                            <div class="info-section">
-                                <div class="info-section-title">Printing</div>
-                                <div class="print-track-row">
-                                    <div class="print-track-stat">
-                                        <strong>{{ selectedModel.print_count || 0 }}</strong>
-                                        print{{ (selectedModel.print_count || 0) === 1 ? '' : 's' }}
-                                        <span v-if="selectedModel.last_printed_at" class="text-muted text-sm">
-                                            · last {{ formatDate(selectedModel.last_printed_at) }}
-                                        </span>
-                                    </div>
-                                    <div class="print-track-actions">
-                                        <button class="btn btn-sm btn-primary" @click="emit('logPrint', null)">
-                                            <span v-html="ICONS.printed"></span> Mark printed
-                                        </button>
-                                        <button class="btn btn-sm btn-ghost" @click="showPrintForm = !showPrintForm"
-                                                :title="showPrintForm ? 'Hide details' : 'Log with details'">Details…</button>
-                                        <button v-if="selectedModel.print_count" class="btn btn-sm btn-ghost"
-                                                @click="emit('undoPrint')" title="Undo last print">Undo</button>
-                                        <button class="btn btn-sm btn-ghost" @click="emit('addToQueue')"
-                                                title="Add to print queue">
-                                            <span v-html="ICONS.queue"></span> Queue
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <!-- Log-with-details form -->
-                                <div v-if="showPrintForm" class="print-log-form">
-                                    <input class="form-input print-log-qty" type="number" min="1"
-                                           v-model.number="printForm.quantity" placeholder="Qty" title="Quantity" aria-label="Quantity">
-                                    <input class="form-input" v-model="printForm.location" placeholder="Location (e.g. Bin A3)" aria-label="Location">
-                                    <select class="form-input" v-model="printForm.filament_id" title="Filament" aria-label="Filament">
-                                        <option :value="null">No filament</option>
-                                        <option v-for="f in filaments" :key="f.id" :value="f.id">
-                                            {{ [f.brand, f.material, f.color_name].filter(Boolean).join(' ') || ('Spool #' + f.id) }}
-                                        </option>
-                                    </select>
-                                    <input class="form-input print-log-grams" type="number" min="0"
-                                           v-model.number="printForm.grams_used" placeholder="g" title="Grams used" aria-label="Grams used">
-                                    <button class="btn btn-sm btn-primary" @click="submitPrintForm">Log</button>
-                                </div>
-
-                                <!-- History list -->
-                                <div v-if="printHistory && printHistory.length" class="print-history-list">
-                                    <div v-for="p in printHistory" :key="p.id" class="print-history-row">
-                                        <span class="print-history-date">{{ formatDate(p.printed_at) }}</span>
-                                        <span v-if="p.quantity > 1" class="print-history-qty">×{{ p.quantity }}</span>
-                                        <span v-if="p.filament_color_hex" class="filament-swatch print-history-swatch"
-                                              :style="{ background: p.filament_color_hex }"></span>
-                                        <span v-if="p.filament_brand || p.filament_material" class="print-history-fil">
-                                            {{ [p.filament_brand, p.filament_material].filter(Boolean).join(' ') }}
-                                        </span>
-                                        <span v-if="p.location" class="print-history-loc">{{ p.location }}</span>
-                                        <span v-if="p.status && p.status !== 'kept'" class="print-history-status">{{ p.status }}</span>
-                                        <button class="btn-icon print-history-del" @click="emit('deletePrint', p.id)"
-                                                title="Delete entry" aria-label="Delete this print entry" v-html="ICONS.close"></button>
-                                    </div>
-                                </div>
-                            </div>
                         </template>
 
                         <template v-if="showOverview">
