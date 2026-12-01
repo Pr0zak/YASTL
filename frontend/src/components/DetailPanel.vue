@@ -121,7 +121,6 @@ const emit = defineEmits([
     'setClipPosition',
     'toggleOrtho',
     'toggleMeasuring',
-    'addToQueue',
     'selectPlate',
     'clearAutoTags',
     'aiTagModel',
@@ -1110,9 +1109,6 @@ onBeforeUnmount(() => {
                                 <span v-html="ICONS.dots"></span>
                             </button>
                             <div v-if="actionsOpen" class="detail-more-menu" role="menu">
-                                <button role="menuitem" @click="runAction('addToQueue')">
-                                    <span v-html="ICONS.queue"></span>Add to print queue
-                                </button>
                                 <button role="menuitem" @click="runAction('openAddToCollection', selectedModel.id)">
                                     <span v-html="ICONS.collection"></span>Add to collection
                                 </button>
