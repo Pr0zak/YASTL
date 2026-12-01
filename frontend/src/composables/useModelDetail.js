@@ -171,7 +171,7 @@ export function useModelDetail({
         showDetail.value = true;
         document.body.classList.add('modal-open');
         syncUrl(true);
-        loadPrintHistory(model.id);
+        // Print history is no longer shown in the panel, so it is not fetched.
         loadModelPlates(model);
 
         // Fetch full model data — await if we're missing file_format (e.g. related model click),

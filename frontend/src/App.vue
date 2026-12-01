@@ -375,11 +375,7 @@ const {
     startEditLicense,
     navigateModel,
     detailNavPosition,
-    printHistory,
     modelPlates,
-    logPrint,
-    undoPrint,
-    deletePrintEntry,
 } = useModelDetail({
     models, pagination, updateModelInList, enrichWithSmartCollections,
     getDisplayModels: () => displayModels.value,
@@ -1625,8 +1621,6 @@ function editSmartCollection(col) {
         :allTags="allTags"
         :allCategories="allCategories"
         :collections="collections"
-        :printHistory="printHistory"
-        :filaments="filaments"
         :modelPlates="modelPlates"
         :activePlate="activePlate"
         :aiEnabled="ai.enabled"
@@ -1689,9 +1683,6 @@ function editSmartCollection(col) {
         @setClipPosition="onClipPosition"
         @toggleOrtho="toggleViewerOrtho"
         @toggleMeasuring="toggleMeasuring"
-        @logPrint="logPrint"
-        @undoPrint="undoPrint"
-        @deletePrint="deletePrintEntry"
         @aiTagModel="aiTagModel"
         @addToQueue="addToQueue(selectedModel)"
         @selectPlate="selectViewerPlate"
