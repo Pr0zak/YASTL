@@ -228,7 +228,7 @@ async def merge_tags(request: Request):
         await db.commit()
 
     return {
-        "detail": f"Merged {len(source_ids)} tag(s) into target",
+        "detail": f"Merged {len(source_ids)} tag{'' if len(source_ids) == 1 else 's'} into target",
         "target_id": target_id,
         "models_updated": len(affected_models),
     }
@@ -255,7 +255,7 @@ async def cleanup_unused_tags(request: Request):
         removed = cursor.rowcount
         await db.commit()
 
-    return {"detail": f"Removed {removed} unused tag(s)", "removed": removed}
+    return {"detail": f"Removed {removed} unused tag{'' if removed == 1 else 's'}", "removed": removed}
 
 
 # ---------------------------------------------------------------------------

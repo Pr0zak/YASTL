@@ -1032,7 +1032,7 @@ async function cleanupTags() {
     })) return;
     try {
         const data = await apiCleanupTags();
-        showToast(`Removed ${data.removed} unused tag(s)`, 'success');
+        showToast(`Removed ${data.removed} unused ${data.removed === 1 ? 'tag' : 'tags'}`, 'success');
         await fetchTags();
     } catch {
         showToast('Tag cleanup failed', 'error');
