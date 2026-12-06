@@ -146,7 +146,7 @@ export function useLibraryQuery({
         }
         // Favorites / Duplicates
         if (filters.favoritesOnly) {
-            trail.push({ type: 'favorites', label: 'Favorites' });
+            trail.push({ type: 'favorites', label: 'Favourites' });
         }
         if (filters.duplicatesOnly) {
             trail.push({ type: 'duplicates', label: 'Duplicates' });

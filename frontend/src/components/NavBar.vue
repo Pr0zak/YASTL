@@ -156,7 +156,7 @@ onBeforeUnmount(() => {
                             @click="fireAction(a)">
                         <span class="nav-overflow-icon" v-html="ICONS[a.icon]"></span>
                         <span class="nav-overflow-label">
-                            <template v-if="a.key === 'scan' && scanStatus.scanning">Scan in progress…</template>
+                            <template v-if="a.key === 'scan' && scanStatus.scanning">Scanning…</template>
                             <template v-else-if="a.key === 'select' && selectionMode">Stop selecting</template>
                             <template v-else>{{ a.label }}</template>
                         </span>

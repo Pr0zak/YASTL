@@ -223,7 +223,7 @@ function onTileKey(model, idx, e) {
                                 <span v-if="isZipGroup(model)" class="zip-badge">zip</span>
                                 {{ isZipGroup(model) ? model.zip_group_name : model.name }}
                                 <span v-if="isError(model)" class="error-badge" :title="model.error_reason">failed</span>
-                                <span v-if="model.is_duplicate" class="dup-badge" title="Duplicate">dup</span>
+                                <span v-if="model.is_duplicate" class="dup-badge" title="Duplicate file (same hash)">dup</span>
                             </span>
                             <span class="row-sub">
                                 <template v-if="isZipGroup(model)">{{ model.zip_model_count }} models</template>

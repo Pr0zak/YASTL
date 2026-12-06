@@ -95,10 +95,10 @@ const tagItems = computed(() =>
             count: t.model_count,
             // A tag anyone added by hand is "yours"; one only the auto- or
             // AI-tagger applied is automatic.
-            group: (t.manual_count || 0) > 0 ? 'Your tags' : 'Automatic',
+            group: (t.manual_count || 0) > 0 ? 'Manual tags' : 'Automatic tags',
             quiet: QUIET_TAGS.has(String(t.name).toLowerCase()),
         }))
-        .sort((a, b) => (a.group === b.group ? 0 : a.group === 'Your tags' ? -1 : 1)
+        .sort((a, b) => (a.group === b.group ? 0 : a.group === 'Manual tags' ? -1 : 1)
             || (b.count || 0) - (a.count || 0))
 );
 const formatItems = computed(() =>
@@ -233,7 +233,7 @@ const sortDirLabel = computed(() => (props.filters.sortOrder === 'asc' ? 'ascend
 
             <button v-if="aiEnabled && searchQuery.trim()" type="button" class="fchip"
                     :class="{ on: searchMode === 'semantic' }" :aria-pressed="String(searchMode === 'semantic')"
-                    :title="searchMode === 'semantic' ? 'Semantic (AI) search is on' : 'Search by meaning with AI'"
+                    :title="searchMode === 'semantic' ? 'Semantic search is on' : 'Search by meaning'"
                     @click="emit('toggleSearchMode')">
                 <span class="fchip-icon" v-html="ICONS.zap"></span><span class="fchip-text">Semantic</span>
             </button>
@@ -258,7 +258,7 @@ const sortDirLabel = computed(() => (props.filters.sortOrder === 'asc' ? 'ascend
                     <option v-for="s in SORTS" :key="s.value" :value="s.value">{{ s.label }}</option>
                 </select>
                 <button class="btn-icon sort-dir-btn" @click="emit('toggleSortOrder')" :disabled="filters.sortBy === 'relevance'"
-                        :title="'Sorted ' + sortDirLabel + ', click to reverse'"
+                        :title="'Sorted ' + sortDirLabel + ', reverse order'"
                         :aria-label="'Sorted ' + sortDirLabel + ', reverse order'"
                         v-html="filters.sortOrder === 'asc' ? ICONS.sortAsc : ICONS.sortDesc"></button>
                 <div class="view-toggle" role="group" aria-label="View">
@@ -268,7 +268,7 @@ const sortDirLabel = computed(() => (props.filters.sortOrder === 'asc' ? 'ascend
                             @click="emit('update:viewMode', 'list')" title="List" aria-label="List view" v-html="ICONS.list"></button>
                     <button v-if="viewMode === 'grid'" class="btn-ghost"
                             @click="emit('toggleGridDensity')"
-                            :title="'Tile size: ' + DENSITY_LABEL[gridDensity] + ' (click to change)'"
+                            :title="'Tile size: ' + DENSITY_LABEL[gridDensity]"
                             :aria-label="'Tile size: ' + DENSITY_LABEL[gridDensity] + ', change'"
                             v-html="ICONS.density"></button>
                 </div>

@@ -102,7 +102,7 @@ export function useViewerController({ getModel, getTheme, bedConfig, showToast }
             bedVisible.value = false;
         } else {
             if (!bedConfig.enabled) {
-                showToast('Enable print bed in Settings first', 'error');
+                showToast('Print bed is not enabled', 'error');
                 return;
             }
             const result = setBedOverlay({
