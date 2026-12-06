@@ -58,6 +58,9 @@ export async function fetchInfo(serverUrl) {
   try {
     resp = await fetch(`${base}/api/connect/info`, { method: 'GET' });
   } catch (e) {
+    // fetch() rejects identically for DNS failure, connection refused and a
+    // CORS-blocked response, so the message names no cause. The real error is
+    // printed in the service worker console.
     throw new ConnectError(`Could not reach ${base}.`, { kind: 'unreachable' },
     );
   }
