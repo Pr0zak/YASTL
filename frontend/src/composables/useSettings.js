@@ -147,7 +147,7 @@ export function useSettings(showToast, fetchModelsFn, showConfirm, fetchTagsFn) 
         const name = newLibName.value.trim();
         const path = newLibPath.value.trim();
         if (!name || !path) {
-            showToast('Name and path are required', 'error');
+            showToast('Library name and folder path are required', 'error');
             return;
         }
         addingLibrary.value = true;
@@ -171,8 +171,8 @@ export function useSettings(showToast, fetchModelsFn, showConfirm, fetchTagsFn) 
 
     async function deleteLibrary(lib) {
         if (!await showConfirm({
-            title: 'Remove Library',
-            message: `Remove "${lib.name}"? Scanned models stay in database.`,
+            title: 'Remove library',
+            message: `Remove "${lib.name}"? Scanned models stay in the database.`,
             action: 'Remove',
             danger: true,
         })) return;
@@ -290,7 +290,7 @@ export function useSettings(showToast, fetchModelsFn, showConfirm, fetchTagsFn) 
     async function testWebhook() {
         try {
             await apiTestWebhook();
-            showToast('Test webhook delivered', 'success');
+            showToast('Webhook test delivered', 'success');
         } catch (err) {
             showToast(err.message || 'Webhook test failed', 'error');
         }
@@ -341,7 +341,7 @@ export function useSettings(showToast, fetchModelsFn, showConfirm, fetchTagsFn) 
             connect.token = token;
             showToast('New Connect token generated', 'success');
         } catch (err) {
-            showToast(err.message || 'Failed to generate a token', 'error');
+            showToast(err.message || 'Failed to generate Connect token', 'error');
         }
     }
 
@@ -395,7 +395,7 @@ export function useSettings(showToast, fetchModelsFn, showConfirm, fetchTagsFn) 
         buildingEmbeddings.value = true;
         try {
             await apiEmbedBackfill();
-            showToast('Building embeddings…', 'info');
+            showToast('Building embeddings', 'info');
             if (embedPollTimer) clearInterval(embedPollTimer);
             embedPollTimer = setInterval(async () => {
                 const data = await refreshEmbedStatus();
@@ -403,7 +403,7 @@ export function useSettings(showToast, fetchModelsFn, showConfirm, fetchTagsFn) 
                     clearInterval(embedPollTimer);
                     embedPollTimer = null;
                     buildingEmbeddings.value = false;
-                    if (data.error) showToast('Embedding backfill error: ' + data.error, 'error');
+                    if (data.error) showToast('Building embeddings failed: ' + data.error, 'error');
                     else showToast(`Embeddings ready (${data.in_memory} models)`, 'success');
                 }
             }, 1500);
@@ -416,13 +416,13 @@ export function useSettings(showToast, fetchModelsFn, showConfirm, fetchTagsFn) 
     async function aiAutoTagAll() {
         if (!await showConfirm({
             title: 'AI auto-tag all models',
-            message: 'Send every thumbnail to the vision model for tag suggestions? Uses your API key (roughly a few cents per 100 models). Runs in background.',
+            message: 'Send every thumbnail to the vision model for tag suggestions? This uses the API key and runs in the background.',
             action: 'Auto-tag',
         })) return;
         aiTaggingAll.value = true;
         try {
             await apiAiAutoTagAll();
-            showToast('AI auto-tagging started…', 'info');
+            showToast('AI auto-tagging started', 'info');
             if (aiTagPollTimer) clearInterval(aiTagPollTimer);
             aiTagPollTimer = setInterval(async () => {
                 try {
@@ -437,8 +437,8 @@ export function useSettings(showToast, fetchModelsFn, showConfirm, fetchTagsFn) 
                         aiTaggingAll.value = false;
                         fetchModelsFn && fetchModelsFn();
                         fetchTagsFn && fetchTagsFn();
-                        if (data.error) showToast('AI auto-tag error: ' + data.error, 'error');
-                        else showToast(`AI auto-tag done — ${data.tags_added} tags added`, 'success');
+                        if (data.error) showToast('AI auto-tagging failed: ' + data.error, 'error');
+                        else showToast(`AI auto-tagging complete: ${data.tags_added} tags added`, 'success');
                     }
                 } catch { /* keep polling */ }
             }, 2000);
@@ -507,8 +507,8 @@ export function useSettings(showToast, fetchModelsFn, showConfirm, fetchTagsFn) 
 
     async function regenerateThumbnails() {
         if (!await showConfirm({
-            title: 'Regenerate Thumbnails',
-            message: 'Re-render all thumbnails using current mode? Runs in background.',
+            title: 'Regenerate thumbnails',
+            message: 'Re-render all thumbnails in the current mode? Runs in the background.',
             action: 'Regenerate',
         })) return;
         regeneratingThumbnails.value = true;
@@ -546,9 +546,8 @@ export function useSettings(showToast, fetchModelsFn, showConfirm, fetchTagsFn) 
 
     async function generatePreviews() {
         if (!await showConfirm({
-            title: 'Generate 3D Previews',
-            message: 'Pre-build decimated previews for large models so they open '
-                + 'instantly? Runs in background.',
+            title: 'Generate 3D previews',
+            message: 'Build decimated previews for large models? Runs in the background.',
             action: 'Generate',
         })) return;
         generatingPreviews.value = true;
@@ -586,9 +585,9 @@ export function useSettings(showToast, fetchModelsFn, showConfirm, fetchTagsFn) 
 
     async function autoTagAll() {
         if (!await showConfirm({
-            title: 'Auto-Tag All Models',
+            title: 'Auto-tag all models',
             message: 'Generate and apply suggested tags to all models? Runs in background.',
-            action: 'Auto-Tag',
+            action: 'Auto-tag',
         })) return;
         autoTagging.value = true;
         try {
@@ -627,8 +626,8 @@ export function useSettings(showToast, fetchModelsFn, showConfirm, fetchTagsFn) 
 
     async function extractMetadata() {
         if (!await showConfirm({
-            title: 'Extract Metadata',
-            message: 'Extract descriptions and tags from README files in zips and folders? Only updates models with empty descriptions. Runs in background.',
+            title: 'Extract metadata',
+            message: 'Extract descriptions and tags from README files in zips and folders? Only models with empty descriptions are updated. Runs in the background.',
             action: 'Extract',
         })) return;
         extractingMetadata.value = true;

@@ -133,11 +133,11 @@ function tagOpacity(count, tags) {
                 <div class="stats-row">
                     <div class="stats-card stats-card-sm">
                         <div class="stats-card-value">{{ stats.added_7d }}</div>
-                        <div class="stats-card-label">Added (7d)</div>
+                        <div class="stats-card-label">Added in 7 days</div>
                     </div>
                     <div class="stats-card stats-card-sm">
                         <div class="stats-card-value">{{ stats.added_30d }}</div>
-                        <div class="stats-card-label">Added (30d)</div>
+                        <div class="stats-card-label">Added in 30 days</div>
                     </div>
                     <div class="stats-card stats-card-sm">
                         <div class="stats-card-value">{{ stats.total_collections }}</div>
@@ -176,7 +176,7 @@ function tagOpacity(count, tags) {
                         <span class="stats-coverage-value">{{ stats.sourced_models }} / {{ stats.total_models }}</span>
                     </div>
                     <div class="stats-coverage-row">
-                        <span class="stats-coverage-label">From Zips</span>
+                        <span class="stats-coverage-label">From zips</span>
                         <div class="stats-bar-track">
                             <div class="stats-bar-fill stats-bar-purple"
                                  :style="{ width: (stats.total_models ? (stats.zip_models / stats.total_models * 100) : 0) + '%' }"></div>
@@ -190,7 +190,7 @@ function tagOpacity(count, tags) {
                             <div class="stats-bar-fill stats-bar-warn"
                                  :style="{ width: (stats.total_models ? (stats.duplicate_models / stats.total_models * 100) : 0) + '%' }"></div>
                         </div>
-                        <span class="stats-coverage-value">{{ stats.duplicate_models }} files in {{ stats.duplicate_groups }} groups</span>
+                        <span class="stats-coverage-value">{{ stats.duplicate_models }} files in {{ stats.duplicate_groups }} group{{ stats.duplicate_groups === 1 ? '' : 's' }}</span>
                         <span class="stats-link-chevron" v-html="ICONS.chevron"></span>
                     </button>
                 </div>
@@ -272,7 +272,7 @@ function tagOpacity(count, tags) {
 
                 <!-- Largest Models -->
                 <div class="settings-section" v-if="stats.largest_models.length > 0">
-                    <div class="settings-section-title">Largest Models</div>
+                    <div class="settings-section-title">Largest models</div>
                     <div class="stats-bar-list">
                         <button type="button" v-for="model in stats.largest_models" :key="model.id" class="stats-bar-row stats-link"
                                 @click="emit('openModel', model.id)" :title="'Open ' + model.name">
@@ -290,7 +290,7 @@ function tagOpacity(count, tags) {
                 </div>
                 <!-- Tag Cloud -->
                 <div class="settings-section" v-if="stats.top_tags.length > 0">
-                    <div class="settings-section-title">Tag Cloud</div>
+                    <div class="settings-section-title">Tag cloud</div>
                     <div class="stats-tag-cloud">
                         <button type="button" v-for="tag in stats.top_tags" :key="tag.name"
                               class="cloud-tag"
@@ -307,7 +307,7 @@ function tagOpacity(count, tags) {
             <!-- Failed -->
             <div v-else-if="statsError && !statsLoading" class="dialog-empty" role="alert">
                 <div class="dialog-empty-title">Couldn't load stats</div>
-                <p class="dialog-empty-text">The server didn't answer. Check that YASTL is running, then try again.</p>
+                <p class="dialog-empty-text">The server didn't answer.</p>
                 <button type="button" class="btn btn-secondary btn-sm" @click="emit('retry')">Try again</button>
             </div>
 

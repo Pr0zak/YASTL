@@ -349,25 +349,20 @@ function timeAgo(dateStr) {
                         <label class="form-label">3D preview detail</label>
                         <select class="form-input" :value="previewDetail"
                                 @change="emit('setPreviewDetail', $event.target.value)">
-                            <option value="fast">Fast — 150k faces</option>
-                            <option value="balanced">Balanced — 300k faces</option>
-                            <option value="detailed">Detailed — 500k faces</option>
+                            <option value="fast">Fast (150k faces)</option>
+                            <option value="balanced">Balanced (300k faces)</option>
+                            <option value="detailed">Detailed (500k faces)</option>
                         </select>
                         <div class="settings-hint" style="margin-top:6px">
-                            How much detail the 3D viewer keeps for models too large to
-                            show whole. Only affects those &mdash; most models are well
-                            under the threshold and are always shown in full. A lower
-                            setting mainly cuts download and phone-side load time, since
-                            the conversion itself is dominated by reading the original
-                            file. Each level is cached separately, so switching back is
-                            instant.
+                            Detail kept in the 3D viewer for models too large to show
+                            whole. Each level is cached separately.
                         </div>
                     </div>
 
                     <label class="settings-toggle-row">
                         <input type="checkbox" :checked="favoritesFirst"
                                @change="emit('toggleFavoritesFirst')">
-                        Show favorites at top of model list
+                        Show favourites at top of model list
                     </label>
                     <label class="settings-toggle-row" style="margin-top:8px">
                         <input type="checkbox" :checked="collectionCardTint"
@@ -384,7 +379,7 @@ function timeAgo(dateStr) {
                     </div>
 
                     <div class="form-row" style="margin-bottom:12px">
-                        <label class="form-label">Slicer Integration</label>
+                        <label class="form-label">Slicer integration</label>
                         <select class="form-input"
                                 :value="preferredSlicer"
                                 @change="emit('setPreferredSlicer', $event.target.value)">
@@ -397,8 +392,8 @@ function timeAgo(dateStr) {
                         </select>
                         <div class="settings-hint" style="margin-top:4px">
                             Adds a slicer button to the detail panel (STL, 3MF, OBJ).
-                            <strong>OrcaSlicer</strong> and <strong>Cura</strong> open in one click via their URL scheme;
-                            Prusa/Bambu/SuperSlicer download the file to open manually (their schemes reject self-hosted URLs).
+                            <strong>OrcaSlicer</strong> and <strong>Cura</strong> open the file directly;
+                            Prusa, Bambu and SuperSlicer download it.
                         </div>
                     </div>
 
@@ -410,7 +405,7 @@ function timeAgo(dateStr) {
                     </label>
 
                     <div class="form-row">
-                        <label class="form-label">Printer Preset</label>
+                        <label class="form-label">Printer preset</label>
                         <select class="form-input"
                                 :value="bedPreset"
                                 @change="emit('setBedPreset', $event.target.value)">
@@ -468,7 +463,7 @@ function timeAgo(dateStr) {
                         Auto-tag new models during scan
                     </label>
                     <div class="settings-hint">
-                        Automatically adds tags based on filename, format, size, and complexity
+                        Adds tags from file name, format, size and complexity
                     </div>
 
                     <!-- Automation: scheduled scans -->
@@ -484,7 +479,7 @@ function timeAgo(dateStr) {
                         </select>
                     </div>
                     <div class="settings-hint">
-                        Periodically runs an update scan to pick up new/changed files.
+                        Runs an update scan on this interval to pick up new and changed files.
                     </div>
 
                     <!-- Automation: webhook -->
@@ -532,7 +527,7 @@ function timeAgo(dateStr) {
                         <button class="btn btn-secondary"
                                 @click="emit('generatePreviews')"
                                 :disabled="generatingPreviews"
-                                title="Pre-build decimated 3D previews for large models so they open instantly">
+                                title="Build simplified 3D previews for large models">
                             <span class="btn-icon-sm" v-html="ICONS.cube"></span>
                             Generate previews
                         </button>
@@ -572,7 +567,7 @@ function timeAgo(dateStr) {
                     </div>
 
                     <div class="settings-section-desc" style="margin-top:20px">Service</div>
-                    <div class="settings-hint">Restart YASTL if it stops responding or after changing its files by hand. Scans and jobs in progress stop.</div>
+                    <div class="settings-hint">Restarts YASTL. Scans and jobs in progress stop.</div>
                     <button type="button" class="btn btn-secondary" style="margin-top:8px" @click="emit('restartApp')">
                         <span v-html="ICONS.refresh"></span> Restart service
                     </button>
@@ -585,9 +580,9 @@ function timeAgo(dateStr) {
                         AI <span class="settings-optional-tag">optional · bring your own key</span>
                     </div>
                     <div class="settings-hint" style="margin-bottom:10px">
-                        Off by default. Adds AI auto-tagging and natural-language
-                        semantic search using your own API key. Requests go directly
-                        from this server to your provider; keys are stored locally.
+                        Off by default. AI auto-tagging and semantic search with your
+                        own API key. Requests go directly from this server to the
+                        provider; keys are stored on this server.
                     </div>
 
                     <label class="checkbox-item" style="margin-bottom:10px">
@@ -658,8 +653,7 @@ function timeAgo(dateStr) {
 
                     <div class="settings-subsection-title" style="margin-top:18px">Semantic search</div>
                     <div class="settings-hint" style="margin-bottom:8px">
-                        Builds embeddings so search matches meaning — e.g. "articulated dragon"
-                        finds <code>dragon_v2_final.stl</code>. Re-run after adding models.
+                        Builds embeddings so search matches meaning. Re-run after adding models.
                         <strong>{{ embedProgress.in_memory || 0 }}</strong> models indexed.
                     </div>
                     <button class="btn btn-secondary" @click="emit('buildEmbeddings')"
@@ -679,9 +673,8 @@ function timeAgo(dateStr) {
 
                     <div class="settings-subsection-title" style="margin-top:18px">Auto-tagging</div>
                     <div class="settings-hint" style="margin-bottom:8px">
-                        Sends each thumbnail to the vision model for tag + description suggestions
-                        (honours the vocabulary mode above). You can also use "AI suggest tags" on a
-                        single model in its detail panel.
+                        Sends each thumbnail to the vision model for tag and description
+                        suggestions, using the vocabulary mode above.
                     </div>
                     <button class="btn btn-secondary" @click="emit('aiAutoTagAll')"
                             :disabled="aiTaggingAll || !ai.enabled">
@@ -712,9 +705,8 @@ function timeAgo(dateStr) {
                         downloads from Printables, Thingiverse, MakerWorld, Thangs,
                         MyMiniFactory and Cults3D straight into a library, with the source
                         page&rsquo;s title, description, tags and licence attached.
-                        <strong>Your browser does the downloading</strong>, so files behind a
-                        site login, or on sites that block servers, work the same as clicking
-                        Download yourself.
+                        <strong>The browser does the downloading</strong>, so files behind a
+                        site login or on sites that block servers work.
                     </div>
 
                     <label class="checkbox-item" style="margin-bottom:10px">
@@ -775,11 +767,10 @@ function timeAgo(dateStr) {
                                     </a>
                                 </div>
                                 <div class="connect-step-hint">
-                                    Save it on <strong>the machine your browser runs on</strong>, and
-                                    unzip it somewhere it can stay &mdash; your browser reads the
-                                    folder from disk every time it starts, so moving or deleting it
-                                    later breaks the extension. Your Documents folder is fine; a
-                                    temporary or Downloads folder is not.
+                                    Save it on <strong>the machine the browser runs on</strong> and
+                                    unzip it where it can stay. The browser reads the folder from
+                                    disk at every start, so moving or deleting it breaks the
+                                    extension.
                                 </div>
                             </li>
 
@@ -812,9 +803,8 @@ function timeAgo(dateStr) {
                                     </button>
                                 </div>
                                 <div class="connect-step-hint">
-                                    That is the address you are reading this page on. If your browser
-                                    is on another machine, use one that machine can reach &mdash;
-                                    <code>localhost</code> will not work from elsewhere.
+                                    The address this page was opened on. Use one the browser&rsquo;s
+                                    machine can reach; <code>localhost</code> works only on the same machine.
                                 </div>
                             </li>
 
@@ -828,11 +818,9 @@ function timeAgo(dateStr) {
                                         <li>Press <strong>Test connection</strong>.</li>
                                         <li>
                                             Press <strong>Grant site access</strong> and accept the
-                                            prompt. <strong>Do not skip this.</strong> Model sites
-                                            redirect downloads to a CDN on another host, and the
-                                            extension can only fetch from hosts it has permission for.
-                                            Your browser only grants that from a button press, so it
-                                            cannot be asked for later while a download is in flight.
+                                            prompt. Model sites redirect downloads to a CDN on
+                                            another host, and the extension can only fetch from hosts
+                                            it has permission for.
                                         </li>
                                         <li>Choose a destination <strong>Library</strong>, then press <strong>Save</strong>.</li>
                                     </ol>
@@ -851,24 +839,17 @@ function timeAgo(dateStr) {
                         </ol>
 
                         <div class="settings-hint connect-note">
-                            <strong>Keeping it up to date.</strong> An unpacked extension never
-                            updates itself. When you update YASTL, download the zip again, replace
-                            the folder, then reload the extension at
-                            <code>chrome://extensions</code> &mdash; its options page also tells you
-                            when this server is offering a newer build than the one you have loaded.
-                            <br><br>
-                            After any reload, <strong>reload any model page you already had
-                            open</strong>. Browsers only inject an extension&rsquo;s page reader when
-                            a page loads, so a tab opened beforehand has none, and captures from it
-                            arrive with no title or tags.
+                            An unpacked extension does not update itself. After a YASTL update,
+                            download the zip again, replace the folder and reload the extension at
+                            <code>chrome://extensions</code>. Reload model pages that were open
+                            before; captures from them arrive without title or tags.
                         </div>
 
                         <div class="settings-hint connect-note warn">
-                            <strong>About the token.</strong> It is a shared secret sent with every
-                            capture. Over plain <code>http://</code> on your LAN it is readable by
-                            anything already watching that network &mdash; it stops a web page
-                            writing into your library, not someone already on your own wire.
-                            Regenerate it to revoke a browser that has it.
+                            The token is a shared secret sent with every capture. Over plain
+                            <code>http://</code> it is readable by anything watching the network.
+                            It stops a web page writing into the library, not a listener on the
+                            network. Regenerate it to revoke a browser that has it.
                         </div>
                     </div>
                 </div>
@@ -883,26 +864,26 @@ function timeAgo(dateStr) {
                     <template v-if="showAdvanced">
                         <!-- Backup / Export -->
                         <div class="settings-advanced-subsection">
-                            <div class="settings-subsection-title">Backup &amp; Export</div>
+                            <div class="settings-subsection-title">Backup and export</div>
                             <div class="settings-section-desc">
-                                Export your curated metadata (tags, categories, collections, print history)
-                                or a full snapshot of the database.
+                                Exports metadata (tags, categories, collections, print history)
+                                or a full database snapshot.
                             </div>
                             <div class="settings-btn-row">
                                 <a class="btn btn-secondary" href="/api/backup/manifest" download>
-                                    <span v-html="ICONS.download"></span> Export Manifest (JSON)
+                                    <span v-html="ICONS.download"></span> Export manifest (JSON)
                                 </a>
                                 <a class="btn btn-secondary" href="/api/backup/database" download>
-                                    <span v-html="ICONS.database"></span> Backup Database
+                                    <span v-html="ICONS.database"></span> Back up database
                                 </a>
                             </div>
                         </div>
 
                         <!-- Import Credentials -->
                         <div class="settings-advanced-subsection">
-                            <div class="settings-subsection-title">Import Credentials</div>
+                            <div class="settings-subsection-title">Import credentials</div>
                             <div class="settings-section-desc">
-                                API keys or cookies for 3D model hosting sites to enable richer metadata extraction during URL import.
+                                API keys and cookies for model sites, used for metadata during URL import.
                             </div>
 
                             <div class="import-cred-list">
@@ -913,7 +894,7 @@ function timeAgo(dateStr) {
                                                 @click="emit('deleteImportCredential', site)">Remove</button>
                                     </div>
                                     <div v-if="site === 'thingiverse'" class="form-row">
-                                        <label class="form-label">API Key</label>
+                                        <label class="form-label">API key</label>
                                         <div style="display:flex;gap:6px">
                                             <input type="text" class="form-input" :value="credentialInputs[site]"
                                                    @input="emit('updateCredentialInput', site, $event.target.value)"
@@ -934,7 +915,7 @@ function timeAgo(dateStr) {
                                                     @click="emit('saveImportCredential', site, 'token')">Save</button>
                                         </div>
                                         <div class="settings-hint" style="margin-top:4px">
-                                            In your browser on makerworld.com: press F12 &rarr; Application &rarr; Cookies &rarr; copy the <strong>token</strong> value (starts with AAB_). Valid for 90 days.
+                                            In the browser on makerworld.com: F12, Application, Cookies, copy the <strong>token</strong> value (starts with AAB_). Valid for 90 days.
                                         </div>
                                     </div>
                                     <div v-else class="form-row">
@@ -981,7 +962,7 @@ function timeAgo(dateStr) {
                             <div class="spinner spinner-sm"></div>
                         </div>
                         <div class="update-status-text">
-                            <div class="update-status-title">Restarting...</div>
+                            <div class="update-status-title">Restarting…</div>
                             <div class="update-status-detail">
                                 This page will reload automatically.
                             </div>
@@ -994,7 +975,7 @@ function timeAgo(dateStr) {
                             <div class="spinner spinner-sm"></div>
                         </div>
                         <div class="update-status-text">
-                            <div class="update-status-title">Applying update...</div>
+                            <div class="update-status-title">Applying update…</div>
                         </div>
                     </div>
 
@@ -1004,7 +985,7 @@ function timeAgo(dateStr) {
                             <div class="spinner spinner-sm"></div>
                         </div>
                         <div class="update-status-text">
-                            <div class="update-status-title">Checking for updates...</div>
+                            <div class="update-status-title">Checking for updates…</div>
                         </div>
                     </div>
 
@@ -1033,7 +1014,7 @@ function timeAgo(dateStr) {
                                 @click="emit('applyUpdate')"
                                 :disabled="updateInfo.applying">
                             <span v-html="ICONS.download"></span>
-                            Update &amp; Restart
+                            Update and restart
                         </button>
                     </div>
 

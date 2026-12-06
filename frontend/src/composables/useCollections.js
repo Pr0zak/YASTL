@@ -103,7 +103,7 @@ export function useCollections(showToast, showConfirm) {
         const col = collections.value.find(c => c.id === id);
         const colName = col ? col.name : 'this collection';
         if (showConfirm && !await showConfirm({
-            title: 'Delete Collection',
+            title: 'Delete collection',
             message: `Delete "${colName}"? Models will not be removed.`,
             action: 'Delete',
             danger: true,

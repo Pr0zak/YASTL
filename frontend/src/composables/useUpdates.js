@@ -57,8 +57,8 @@ export function useUpdates(showToast, showConfirm) {
 
     async function applyUpdate() {
         if (!await showConfirm({
-            title: 'Apply Update',
-            message: 'Update and restart YASTL? App will be briefly unavailable.',
+            title: 'Apply update',
+            message: 'Update and restart YASTL? The service is unavailable while it restarts.',
             action: 'Update',
         })) return;
         updateInfo.applying = true;
@@ -68,7 +68,7 @@ export function useUpdates(showToast, showConfirm) {
             if (ok) {
                 updateInfo.applying = false;
                 updateInfo.restarting = true;
-                showToast('Update applied. Restarting...', 'info');
+                showToast('Update applied. Restarting', 'info');
                 waitForRestart();
             } else {
                 updateInfo.error = data.detail || 'Update failed';
@@ -78,7 +78,7 @@ export function useUpdates(showToast, showConfirm) {
             // Connection may drop during restart - that's expected
             updateInfo.applying = false;
             updateInfo.restarting = true;
-            showToast('Update applied. Restarting...', 'info');
+            showToast('Update applied. Restarting', 'info');
             waitForRestart();
         }
     }
@@ -97,7 +97,7 @@ export function useUpdates(showToast, showConfirm) {
                     updateInfo.commits_behind = 0;
                     updateInfo.commits = [];
                     updateInfo.checked = false;
-                    showToast('YASTL has been updated and restarted');
+                    showToast('YASTL updated and restarted');
                     // Refresh page to load any frontend changes
                     setTimeout(() => window.location.reload(), 1000);
                 }
@@ -107,8 +107,8 @@ export function useUpdates(showToast, showConfirm) {
             if (attempts >= maxAttempts) {
                 clearInterval(interval);
                 updateInfo.restarting = false;
-                updateInfo.error = 'Service did not come back after restart. Check server logs.';
-                showToast('Restart may have failed. Check server logs.', 'error');
+                updateInfo.error = 'Service did not come back after restart';
+                showToast('Service did not come back after restart', 'error');
             }
         }, 2000);
     }

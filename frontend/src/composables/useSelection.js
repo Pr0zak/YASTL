@@ -92,9 +92,9 @@ export function useSelection(showToast, fetchModels, models, fetchTags, fetchFav
             selectionMode.value = false;
             await fetchModels();
             await fetchFavoritesCount();
-            showToast(`${ids.length} model(s) favorited`, 'success');
+            showToast(`${ids.length} ${ids.length === 1 ? 'model' : 'models'} added to favourites`, 'success');
         } catch {
-            showToast('Bulk favorite failed', 'error');
+            showToast('Failed to favourite models', 'error');
         }
     }
 
@@ -103,13 +103,13 @@ export function useSelection(showToast, fetchModels, models, fetchTags, fetchFav
         if (!ids.length) return;
         try {
             const data = await apiBulkAutoTag(ids);
-            showToast(`Auto-tagged ${data.models_tagged} model(s) with ${data.tags_added} tags`, 'success');
+            showToast(`Auto-tagged ${data.models_tagged} ${data.models_tagged === 1 ? 'model' : 'models'} with ${data.tags_added} tags`, 'success');
             selectedModels.clear();
             selectionMode.value = false;
             await fetchModels();
             await fetchTags();
         } catch {
-            showToast('Auto-tag failed', 'error');
+            showToast('Failed to auto-tag models', 'error');
         }
     }
 
@@ -121,7 +121,7 @@ export function useSelection(showToast, fetchModels, models, fetchTags, fetchFav
         if (!tags.length) return;
         try {
             await apiBulkAddTags(ids, tags);
-            showToast(`Tags applied to ${ids.length} model(s)`, 'success');
+            showToast(`Tags applied to ${ids.length} ${ids.length === 1 ? 'model' : 'models'}`, 'success');
             showBulkTagModal.value = false;
             bulkTagInput.value = '';
             selectedModels.clear();
@@ -129,7 +129,7 @@ export function useSelection(showToast, fetchModels, models, fetchTags, fetchFav
             await fetchModels();
             await fetchTags();
         } catch {
-            showToast('Bulk tag failed', 'error');
+            showToast('Failed to tag models', 'error');
         }
     }
 
@@ -142,9 +142,9 @@ export function useSelection(showToast, fetchModels, models, fetchTags, fetchFav
             selectionMode.value = false;
             if (showAddToCollectionModal) showAddToCollectionModal.value = false;
             await fetchCollections();
-            showToast(`Added ${ids.length} model(s) to collection`, 'success');
+            showToast(`Added ${ids.length} ${ids.length === 1 ? 'model' : 'models'} to collection`, 'success');
         } catch {
-            showToast('Bulk add to collection failed', 'error');
+            showToast('Failed to add models to collection', 'error');
         }
     }
 
@@ -152,8 +152,8 @@ export function useSelection(showToast, fetchModels, models, fetchTags, fetchFav
         const ids = [...selectedModels];
         if (!ids.length) return;
         if (!await showConfirm({
-            title: 'Delete Models',
-            message: `Delete ${ids.length} model(s)? This cannot be undone.`,
+            title: 'Delete models',
+            message: `Delete ${ids.length} ${ids.length === 1 ? 'model' : 'models'}? This cannot be undone.`,
             action: 'Delete',
             danger: true,
         })) return;
@@ -162,9 +162,9 @@ export function useSelection(showToast, fetchModels, models, fetchTags, fetchFav
             selectedModels.clear();
             selectionMode.value = false;
             await fetchModels();
-            showToast(`${ids.length} model(s) deleted`, 'success');
+            showToast(`${ids.length} ${ids.length === 1 ? 'model' : 'models'} deleted`, 'success');
         } catch {
-            showToast('Bulk delete failed', 'error');
+            showToast('Failed to delete models', 'error');
         }
     }
 

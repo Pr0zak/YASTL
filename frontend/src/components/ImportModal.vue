@@ -139,7 +139,7 @@ const emit = defineEmits([
                           :value="importUrls"
                           @input="emit('setImportUrls', $event.target.value)"
                           aria-label="Model page links, one per line"
-                          placeholder="https://www.printables.com/model/…&#10;One link per line: Printables, Thingiverse, MakerWorld, MyMiniFactory, Cults3D, Thangs, or a direct file"
+                          placeholder="https://www.printables.com/model/…&#10;One link per line. Printables, Thingiverse, MakerWorld, MyMiniFactory, Cults3D, Thangs or a direct file link."
                           rows="2"
                           @blur="emit('previewImportUrl')"></textarea>
             </template>
@@ -167,7 +167,7 @@ const emit = defineEmits([
                 <a v-if="uploadZipMeta.source_url" :href="uploadZipMeta.source_url" target="_blank" rel="noopener" class="text-sm">
                     {{ uploadZipMeta.source_url }}
                 </a>
-                <div class="text-sm text-muted">The zip is unpacked and each model inside is imported on its own.</div>
+                <div class="text-sm text-muted">Each model in the zip is imported separately.</div>
             </div>
 
             <!-- Optional details for uploads -->

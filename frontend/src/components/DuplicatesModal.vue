@@ -83,7 +83,7 @@ async function keepOne(group, keepId) {
     const confirmed = await props.confirmFn({
         title: group.file_hash ? 'Delete duplicates' : 'Delete near-duplicates',
         message: `Delete ${toDelete.length} ${noun}${plural}, keeping "${keepName}"?`
-            + (group.file_hash ? '' : ' (these have identical geometry but different files.)'),
+            + (group.file_hash ? '' : ' They have the same vertex and face count but different file content.'),
         action: 'Delete',
         danger: true,
     });
@@ -127,7 +127,7 @@ function prevPage() {
 
         <div v-else-if="loadError" class="dialog-empty" role="alert">
             <div class="dialog-empty-title">Couldn't check for duplicates</div>
-            <p class="dialog-empty-text">The server didn't answer. Check that YASTL is running, then try again.</p>
+            <p class="dialog-empty-text">The server didn't answer.</p>
             <button type="button" class="btn btn-secondary btn-sm" @click="load">Try again</button>
         </div>
 
@@ -135,7 +135,7 @@ function prevPage() {
             <div class="dialog-empty-icon" v-html="ICONS.check"></div>
             <div class="dialog-empty-title">No duplicates</div>
             <p class="dialog-empty-text">
-                <template v-if="mode === 'near'">No two models share identical geometry with different file content.</template>
+                <template v-if="mode === 'near'">No models share a vertex and face count with different file content.</template>
                 <template v-else>Every model has a unique file hash.</template>
             </p>
         </div>
@@ -144,7 +144,7 @@ function prevPage() {
             <p class="dup-count">
                 {{ totalGroups }} group{{ totalGroups === 1 ? '' : 's' }}:
                 <template v-if="mode === 'near'">same vertex and face count, different file content.</template>
-                <template v-else>files with identical content. Keep one copy to delete the rest.</template>
+                <template v-else>files with identical content.</template>
             </p>
 
             <div v-for="group in groups" :key="groupKey(group)" class="dup-group">
