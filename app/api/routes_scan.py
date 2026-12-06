@@ -72,7 +72,7 @@ async def trigger_scan(
     if library_id is not None:
         label += f" (library {library_id})"
     return {
-        "detail": f"{label} started in background",
+        "detail": f"{label} started",
         "scanning": True,
     }
 
@@ -97,7 +97,7 @@ async def cancel_scan(request: Request):
         )
 
     if not scanner.is_scanning:
-        return {"detail": "No scan is currently running", "cancelled": False}
+        return {"detail": "No scan running", "cancelled": False}
 
     cancelled = scanner.cancel()
     return {
@@ -165,7 +165,7 @@ async def rebuild_fts_index(request: Request):
         total = dict(count_row)["cnt"]
 
     return {
-        "detail": "FTS index rebuilt successfully",
+        "detail": "Search index rebuilt",
         "models_indexed": total,
     }
 
@@ -195,7 +195,7 @@ async def repair_models(request: Request, background_tasks: BackgroundTasks):
 
     background_tasks.add_task(_repair_incomplete_models)
 
-    return {"detail": "Repair started in background"}
+    return {"detail": "Repair started"}
 
 
 async def _repair_incomplete_models() -> None:

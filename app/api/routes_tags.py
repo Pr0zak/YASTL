@@ -395,7 +395,7 @@ async def normalize_tags(request: Request, dry_run: bool = False):
         "dropped": len(dropped),
         "detail": (
             f"{len(renamed)} renamed, {len(merged)} merged into an existing tag, "
-            f"{len(dropped)} removed as unusable"
+            f"{len(dropped)} removed"
         ),
         "examples": {
             "renamed": renamed[:20],

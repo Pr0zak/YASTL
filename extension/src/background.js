@@ -209,10 +209,7 @@ async function fetchModel(url) {
   });
   if (!resp.ok) {
     throw new ConnectError(
-      `The site returned ${resp.status} for the download. ` +
-        (resp.status === 403
-          ? 'That usually means a single-use download link that has already been spent — try Intercept capture mode in options.'
-          : 'Try downloading again.'),
+      `The site returned ${resp.status} for the download.`,
       { status: resp.status },
     );
   }
@@ -242,7 +239,7 @@ async function runCapture(captureId) {
   if (!settings.serverUrl || !settings.token) {
     await updateCapture(captureId, {
       status: 'failed',
-      error: 'YASTL Connect is not configured yet. Open the extension options.',
+      error: 'YASTL Connect is not configured.',
     });
     console.warn('[YASTL] no server address or token configured');
     await refreshBadge();
@@ -251,7 +248,7 @@ async function runCapture(captureId) {
   if (!capture.libraryId && !settings.libraryId) {
     await updateCapture(captureId, {
       status: 'failed',
-      error: 'No destination library chosen. Pick one in the extension options.',
+      error: 'No destination library chosen.',
     });
     console.warn('[YASTL] no destination library selected');
     await refreshBadge();
@@ -387,7 +384,7 @@ async function resumeIfDownloadSettled(captureId, downloadId) {
     console.warn('[YASTL] browser download was interrupted:', live.error);
     await updateCapture(captureId, {
       status: 'failed',
-      error: `The browser's download failed (${live.error || 'interrupted'}), so there is nothing to capture. Try downloading again.`,
+      error: `The browser's download failed (${live.error || 'interrupted'}).`,
     });
     await refreshBadge();
   }

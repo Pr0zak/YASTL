@@ -63,9 +63,9 @@
         <div id="testStatus" class="status"></div>
         <div id="updateNotice" class="note update" hidden></div>
         <p class="hint">
-          <strong>Grant site access</strong> lets the extension reach your YASTL
-          server and any CDN a site redirects downloads to. Chrome only allows
-          this from a button, so it cannot be requested automatically later.
+          <strong>Grant site access</strong> lets the extension reach the YASTL
+          server and the CDNs sites redirect downloads to. Chrome only allows
+          this from a button.
         </p>
       </section>
 
@@ -100,8 +100,7 @@
           <input id="autoCapture" type="checkbox" />
           <span>
             <strong>Capture downloads automatically</strong><br />
-            Watch for model downloads on supported sites. Turn this off to
-            capture only from the toolbar popup.
+            Off: capture only from the toolbar popup.
           </span>
         </div>
 
@@ -116,14 +115,11 @@
         </label>
 
         <div class="note">
-          An extension cannot read a file off your disk, so the download has to
-          be fetched a second time to reach YASTL.
-          <strong>Copy</strong> lets your normal download finish and fetches its
-          own copy — you keep the file whatever happens, at the cost of
-          downloading twice. Some sites issue links that only work once, and on
-          those the second fetch fails; <strong>Intercept</strong> cancels the
-          browser's download so the link is spent exactly once, but if the
-          capture then fails you will need to click Download again.
+          <strong>Copy</strong> keeps the browser's download and fetches a
+          second copy for YASTL; on single-use links the second fetch fails.
+          <strong>Intercept</strong> cancels the browser's download and
+          fetches the file once; if the capture fails, the file is not
+          downloaded.
         </div>
 
         <div class="check" style="margin-top: 14px">
@@ -135,11 +131,9 @@
       <section class="card">
         <h2>About the token</h2>
         <div class="note">
-          The token is a shared secret sent with every capture. Over plain
-          <code>http://</code> on your LAN it is visible to anything already
-          watching that network — it stops a random web page writing into your
-          library, not a determined attacker on your own wire. Rotate it in
-          YASTL Settings to revoke a browser that has it.
+          The token is sent with every capture. Over plain
+          <code>http://</code> it is visible to anything watching the network.
+          Rotating it in YASTL Settings revokes browsers that hold it.
         </div>
       </section>
 

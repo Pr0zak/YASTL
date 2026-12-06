@@ -90,12 +90,12 @@ async def require_connect_token(
     if not enabled:
         raise HTTPException(
             status_code=403,
-            detail="Connect is disabled. Enable it in Settings -> Connect.",
+            detail="Connect is disabled.",
         )
     if not token:
         raise HTTPException(
             status_code=403,
-            detail="Connect has no access token set. Generate one in Settings -> Connect.",
+            detail="Connect has no access token set.",
         )
     if not x_yastl_token or not secrets.compare_digest(x_yastl_token, token):
         raise HTTPException(status_code=401, detail="Invalid Connect token.")
@@ -480,11 +480,7 @@ async def download_extension():
     if not (_EXTENSION_DIR / "manifest.json").is_file():
         raise HTTPException(
             status_code=404,
-            detail=(
-                "The extension source is not present in this installation. "
-                "Download it from the YASTL repository instead: "
-                "https://github.com/Pr0zak/YASTL/tree/main/extension"
-            ),
+            detail="The extension source is not present in this installation.",
         )
 
     try:

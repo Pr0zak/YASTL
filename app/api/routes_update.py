@@ -75,7 +75,7 @@ async def apply_update(request: Request):
         )
 
     return {
-        "detail": "Update applied successfully. Service is restarting...",
+        "detail": "Update applied. Restarting.",
         "restarting": True,
     }
 

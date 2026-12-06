@@ -58,16 +58,7 @@ export async function fetchInfo(serverUrl) {
   try {
     resp = await fetch(`${base}/api/connect/info`, { method: 'GET' });
   } catch (e) {
-    // fetch() rejects identically for DNS failure, connection refused and a
-    // CORS-blocked response, so the message has to name all three rather than
-    // assert one. The real cause is always printed in full in the service
-    // worker console; say so, because that is where the answer is.
-    throw new ConnectError(
-      `Could not reach ${base}. Either the address is wrong or YASTL is not ` +
-        `running, or YASTL is running a build without Connect CORS support ` +
-        `(the server log would show a clean 200 while this fails). Open the ` +
-        `service worker console from chrome://extensions for the exact error.`,
-      { kind: 'unreachable' },
+    throw new ConnectError(`Could not reach ${base}.`, { kind: 'unreachable' },
     );
   }
   if (!resp.ok) {

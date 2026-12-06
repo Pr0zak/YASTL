@@ -126,8 +126,8 @@ function captureRow(capture, activeTabId) {
     retry.textContent = capture.status === 'failed' ? 'Retry' : 'Capture now';
     retry.title =
       capture.status === 'failed'
-        ? 'Try this capture again'
-        : 'Fetch and upload now instead of waiting for the download to finish';
+        ? 'Retry the capture'
+        : 'Fetch and upload now, without waiting for the download';
     retry.addEventListener('click', () => act({ type: 'retry-capture', id: capture.id }));
     actions.append(retry);
   }
@@ -138,7 +138,7 @@ function captureRow(capture, activeTabId) {
     const use = document.createElement('button');
     use.textContent = 'Use this tab';
     use.disabled = activeTabId == null;
-    use.title = 'Take the metadata from the page in the active tab';
+    use.title = 'Use metadata from the active tab';
     use.addEventListener('click', () =>
       act({ type: 'attribute-capture', id: capture.id, tabId: activeTabId }),
     );
