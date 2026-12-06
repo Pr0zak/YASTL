@@ -258,8 +258,8 @@ const sortDirLabel = computed(() => (props.filters.sortOrder === 'asc' ? 'ascend
                     <option v-for="s in SORTS" :key="s.value" :value="s.value">{{ s.label }}</option>
                 </select>
                 <button class="btn-icon sort-dir-btn" @click="emit('toggleSortOrder')" :disabled="filters.sortBy === 'relevance'"
-                        :title="'Sorted ' + sortDirLabel + ', reverse order'"
-                        :aria-label="'Sorted ' + sortDirLabel + ', reverse order'"
+                        :title="'Reverse sort order (now ' + sortDirLabel + ')'"
+                        :aria-label="'Reverse sort order (now ' + sortDirLabel + ')'"
                         v-html="filters.sortOrder === 'asc' ? ICONS.sortAsc : ICONS.sortDesc"></button>
                 <div class="view-toggle" role="group" aria-label="View">
                     <button class="btn-ghost" :class="{ active: viewMode === 'grid' }" :aria-pressed="String(viewMode === 'grid')"
@@ -287,7 +287,7 @@ const sortDirLabel = computed(() => (props.filters.sortOrder === 'asc' ? 'ascend
                             <option v-for="s in SORTS" :key="s.value" :value="s.value">{{ s.label }}</option>
                         </select>
                         <button class="btn btn-secondary" @click="emit('toggleSortOrder')" :disabled="filters.sortBy === 'relevance'"
-                                :aria-label="'Sorted ' + sortDirLabel + ', reverse order'">
+                                :aria-label="'Reverse sort order (now ' + sortDirLabel + ')'">
                             <span v-html="filters.sortOrder === 'asc' ? ICONS.sortAsc : ICONS.sortDesc"></span>
                             {{ filters.sortOrder === 'asc' ? 'Asc' : 'Desc' }}
                         </button>
