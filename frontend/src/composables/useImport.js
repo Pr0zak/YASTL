@@ -139,7 +139,7 @@ export function useImport(showToast, refreshData, libraries, collections, fetchC
         try {
             const { ok, data } = await apiStartImport(urls, importLibraryId.value, importSubfolder.value);
             if (ok) {
-                showToast(`Importing ${urls.length} URL(s)...`, 'info');
+                showToast(`Importing ${urls.length} ${urls.length === 1 ? 'URL' : 'URLs'}`, 'info');
                 startImportPolling();
             } else {
                 showToast(data.detail || 'Import failed', 'error');
@@ -301,7 +301,7 @@ export function useImport(showToast, refreshData, libraries, collections, fetchC
     async function saveImportCredential(site, key) {
         const value = (credentialInputs[site] || '').trim();
         if (!value) {
-            showToast('Please enter a value first', 'error');
+            showToast('Enter a value', 'error');
             return;
         }
         try {

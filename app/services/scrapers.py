@@ -199,10 +199,7 @@ async def _scrape_makerworld(
 
     token = (credentials or {}).get("token", "")
     if not token:
-        meta["error"] = (
-            "MakerWorld requires your Bambu Lab token. "
-            "Add it in Settings \u2192 Import Credentials \u2192 MakerWorld."
-        )
+        meta["error"] = "MakerWorld needs a Bambu Lab token."
         logger.warning("MakerWorld import attempted without token credential")
         return meta
 
@@ -226,7 +223,7 @@ async def _scrape_makerworld(
         data = resp.json()
     except httpx.HTTPStatusError as e:
         if e.response.status_code == 401:
-            meta["error"] = "MakerWorld token is expired. Update it in Settings \u2192 Import Credentials."
+            meta["error"] = "MakerWorld token expired."
         else:
             meta["error"] = f"Bambu Lab API returned HTTP {e.response.status_code}"
         logger.warning("MakerWorld API failed for design %s: HTTP %s", design_id, e.response.status_code)

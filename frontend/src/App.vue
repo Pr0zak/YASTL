@@ -101,7 +101,7 @@ async function copyText({ text, label = 'Value' }) {
     if (!text) return;
 
     const done = (ok) => showToast(
-        ok ? `${label} copied` : 'Could not copy — click the field and press Ctrl+C',
+        ok ? `${label} copied` : 'Could not copy',
         ok ? 'success' : 'warning',
     );
 
@@ -785,13 +785,13 @@ function openModelFromStats(modelId) {
 async function restartApp() {
     const ok = await showConfirm({
         title: 'Restart YASTL?',
-        message: 'The service stops for a few seconds and any scan or background job in progress is interrupted. The page reloads when it is back.',
+        message: 'The service stops and any running scan or background job is interrupted. The page reloads when the service is back.',
         action: 'Restart',
         danger: true,
     });
     if (!ok) return;
     try {
-        showToast('Restarting service...', 'info');
+        showToast('Restarting service', 'info');
         await apiRestartApp();
         // Service will go down — poll until it comes back
         setTimeout(async () => {
@@ -805,7 +805,7 @@ async function restartApp() {
                 } catch { /* expected while restarting */ }
                 await new Promise(r => setTimeout(r, 2000));
             }
-            showToast('Service did not come back — check server', 'error');
+            showToast('Service did not come back after restart', 'error');
         }, 1000);
     } catch (err) {
         showToast('Failed to restart: ' + err.message, 'error');
@@ -821,8 +821,8 @@ async function triggerScan(mode = 'full', libraryId = null) {
         const { ok, data } = await apiTriggerScan(mode, libraryId);
         if (ok) {
             const label = libraryId != null
-                ? `Scanning library...`
-                : mode === 'update' ? 'Quick scan started — checking for new files' : 'Library scan started';
+                ? 'Library scan started'
+                : mode === 'update' ? 'Checking for new files' : 'Library scan started';
             showToast(label, 'info');
             scanStatus.scanning = true;
             if (!scanPollTimer) {
@@ -1032,7 +1032,7 @@ async function cleanupTags() {
     })) return;
     try {
         const data = await apiCleanupTags();
-        showToast(`Removed ${data.removed} unused tag(s)`, 'success');
+        showToast(`Removed ${data.removed} unused ${data.removed === 1 ? 'tag' : 'tags'}`, 'success');
         await fetchTags();
     } catch {
         showToast('Tag cleanup failed', 'error');
@@ -1434,16 +1434,16 @@ function editSmartCollection(col) {
                 <div class="empty-icon" v-html="ICONS.cube"></div>
                 <div class="empty-title">No models found</div>
                 <div class="empty-message" v-if="searchQuery">
-                    No results for "{{ searchQuery }}". Try a different search term or adjust your filters.
+                    No results for "{{ searchQuery }}".
                 </div>
                 <div class="empty-message" v-else-if="hasActiveFilters">
                     No models match the current filters.
                 </div>
                 <div class="empty-message" v-else-if="!hasLibraries">
-                    Get started by adding a library. Point YASTL at a local directory containing your 3D model files.
+                    No library added.
                 </div>
                 <div class="empty-message" v-else>
-                    Your library is empty. Scan your folders to find 3D models, or use Import to add files.
+                    The library is empty.
                 </div>
                 <button v-if="searchQuery || hasActiveFilters"
                         class="btn btn-primary"
@@ -1453,10 +1453,10 @@ function editSmartCollection(col) {
                 </button>
                 <div v-else-if="!hasLibraries" class="onboarding-form">
                     <input v-model="newLibName" type="text" class="form-input" aria-label="Library name"
-                           placeholder="Library name (e.g. My 3D Models)"
+                           placeholder="Library name"
                            @keydown.enter="onboardAddFolder">
                     <input v-model="newLibPath" type="text" class="form-input" aria-label="Folder path on the server"
-                           placeholder="/path/to/your/models"
+                           placeholder="/path/to/models"
                            @keydown.enter="onboardAddFolder">
                     <button class="btn btn-primary"
                             :disabled="addingLibrary || !newLibName.trim() || !newLibPath.trim()"

@@ -125,9 +125,7 @@ function showUpdateNotice(info) {
   el.innerHTML = '';
   const text = document.createElement('span');
   text.textContent =
-    `This server offers YASTL Connect ${offered}; you have ${installed}. ` +
-    'Download it, replace the folder you loaded, then reload the extension ' +
-    'at chrome://extensions and reload any model pages you have open. ';
+    `YASTL Connect ${offered} is available; installed ${installed}. `;
   const link = document.createElement('a');
   link.href = `${base}${info.extension_download || '/api/connect/extension.zip'}`;
   link.textContent = `Download ${offered}`;
@@ -162,7 +160,7 @@ $('test').addEventListener('click', async () => {
         $('testStatus'),
         count
           ? `Connected. ${count} librar${count === 1 ? 'y' : 'ies'} available.`
-          : 'Connected, but YASTL has no libraries yet. Add one in YASTL Settings.',
+          : 'Connected. YASTL has no libraries.',
         count ? 'ok' : 'warn',
       );
     }
@@ -182,8 +180,8 @@ $('grant').addEventListener('click', async () => {
     showStatus(
       $('testStatus'),
       granted
-        ? 'Site access granted. Downloads that redirect to a CDN will now work.'
-        : 'Site access declined. Captures may fail on sites that redirect downloads to a CDN.',
+        ? 'Site access granted.'
+        : 'Site access declined.',
       granted ? 'ok' : 'warn',
     );
   } catch (e) {

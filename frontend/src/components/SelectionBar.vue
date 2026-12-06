@@ -58,7 +58,7 @@ function pick(event) {
         <div v-if="selectionMode" class="selection-pill" role="toolbar" aria-label="Selection">
             <span class="pill-count" aria-live="polite">
                 <template v-if="selectedModels.size">{{ selectedModels.size }}<span class="pill-word"> selected</span></template>
-                <template v-else><span class="pill-word">Pick models</span><span class="pill-word-short">0</span></template>
+                <template v-else><span class="pill-word">Select models</span><span class="pill-word-short">0</span></template>
             </span>
             <button v-if="selectedModels.size < total" class="pill-link" @click="emit('selectAll')">All</button>
             <button v-if="selectedModels.size" class="pill-link" @click="emit('deselectAll')">None</button>

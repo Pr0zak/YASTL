@@ -189,7 +189,7 @@ export function useModelDetail({
             // showing an empty panel with a blank viewer.
             if (String(err && err.message).includes('404')) {
                 closeDetail();
-                showToast('Model not found. It may have been deleted or moved.', 'error');
+                showToast('Model not found', 'error');
             }
         });
 
@@ -406,7 +406,7 @@ export function useModelDetail({
         const ext = oldName.includes('.') ? oldName.slice(oldName.lastIndexOf('.')) : '';
         const newName = model.name.replace(/[^\w\s.-]/g, '').replace(/\s+/g, '_') + ext;
         if (!await showConfirm({
-            title: 'Rename File',
+            title: 'Rename file',
             message: `"${oldName}" \u2192 "${newName}"`,
             action: 'Rename',
         })) return;
@@ -424,7 +424,7 @@ export function useModelDetail({
         if (!selectedModel.value) return;
         const model = selectedModel.value;
         try {
-            showToast('Regenerating thumbnail...', 'info');
+            showToast('Regenerating thumbnail', 'info');
             await apiRegenerateThumbnail(model.id);
             // Refresh model data to get new thumbnail info
             const updated = await apiGetModel(model.id);
@@ -442,9 +442,9 @@ export function useModelDetail({
 
         // First confirmation
         if (!await showConfirm({
-            title: 'Delete Model',
+            title: 'Delete model',
             message: isZip
-                ? `Delete "${model.name}"? This will remove it from the library. (Source file is inside a zip archive and will not be modified.)`
+                ? `Delete "${model.name}"? This removes it from the library. The zip archive is not changed.`
                 : `Delete "${model.name}"? This will permanently delete the file from disk.`,
             action: 'Delete',
             danger: true,
@@ -453,9 +453,9 @@ export function useModelDetail({
         // Second confirmation — strong warning for permanent disk deletion
         if (!isZip) {
             if (!await showConfirm({
-                title: 'Permanently Delete File?',
+                title: 'Permanently delete file?',
                 message: `This cannot be undone. "${fileName}" will be permanently deleted from disk.`,
-                action: 'Delete Forever',
+                action: 'Delete permanently',
                 danger: true,
             })) return;
         }
@@ -465,7 +465,7 @@ export function useModelDetail({
             models.value = models.value.filter((m) => m.id !== model.id);
             pagination.total = Math.max(0, pagination.total - 1);
             if (showDetail.value && isOpenModel(model.id)) closeDetail();
-            showToast(result.file_deleted ? 'Model and file deleted from disk' : 'Model removed from library');
+            showToast(result.file_deleted ? 'Model and file deleted' : 'Model removed from library');
         } catch (err) {
             showToast(err.message || 'Failed to delete model', 'error');
         }

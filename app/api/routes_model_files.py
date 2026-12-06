@@ -427,7 +427,7 @@ async def regenerate_model_thumbnail(request: Request, model_id: int):
     except Exception as e:  # noqa: BLE001 - timeout or a crashed worker
         logger.warning("Thumbnail regeneration failed for model %s: %s", model_id, e)
         raise HTTPException(
-            status_code=503, detail="Thumbnail worker failed; try again"
+            status_code=503, detail="Thumbnail worker failed"
         )
 
     if thumb_filename is None:

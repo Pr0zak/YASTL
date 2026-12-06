@@ -165,7 +165,7 @@ async def ai_tag_model(request: Request, model_id: int):
     if not cfg["enabled"] or not cfg["api_key"]:
         raise HTTPException(
             status_code=400,
-            detail="AI is not configured (enable AI and set an API key).",
+            detail="AI is not configured.",
         )
     db_path = _get_db_path(request)
     async with open_db(db_path) as db:

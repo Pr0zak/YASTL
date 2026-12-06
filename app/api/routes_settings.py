@@ -278,9 +278,9 @@ async def test_webhook():
     if not ok:
         raise HTTPException(
             status_code=400,
-            detail="No webhook URL configured, or delivery failed (see logs).",
+            detail="No webhook URL set, or delivery failed.",
         )
-    return {"detail": "Test webhook delivered"}
+    return {"detail": "Webhook test delivered"}
 
 
 @router.post("/ai/test")
@@ -309,7 +309,7 @@ async def regenerate_thumbnails(request: Request, background_tasks: BackgroundTa
 
     background_tasks.add_task(_regenerate_all_thumbnails, thumbnail_path, mode, quality)
 
-    return {"detail": "Thumbnail regeneration started in background"}
+    return {"detail": "Thumbnail regeneration started"}
 
 
 _JOB_LABELS: tuple[tuple[str, str, dict], ...] = (
@@ -369,7 +369,7 @@ async def generate_previews(request: Request, background_tasks: BackgroundTasks)
             detail="Preview generation is already in progress",
         )
     background_tasks.add_task(_generate_all_previews)
-    return {"detail": "Preview generation started in background"}
+    return {"detail": "Preview generation started"}
 
 
 @router.get("/generate-previews/status")
@@ -571,7 +571,7 @@ async def auto_tag_all(background_tasks: BackgroundTasks):
 
     background_tasks.add_task(_auto_tag_all_models)
 
-    return {"detail": "Auto-tagging started in background"}
+    return {"detail": "Auto-tagging started"}
 
 
 @router.get("/auto-tag-all/status")
@@ -641,7 +641,7 @@ async def extract_metadata_all(background_tasks: BackgroundTasks):
 
     background_tasks.add_task(_extract_metadata_all_models)
 
-    return {"detail": "Metadata extraction started in background"}
+    return {"detail": "Metadata extraction started"}
 
 
 @router.get("/extract-metadata/status")
@@ -792,10 +792,10 @@ async def start_embed_backfill(background_tasks: BackgroundTasks):
     if not cfg["enabled"] or not cfg["embed_key"]:
         raise HTTPException(
             status_code=400,
-            detail="AI embeddings not configured (enable AI and set an embeddings key).",
+            detail="AI embeddings are not configured.",
         )
     if _embed_progress["running"]:
-        raise HTTPException(status_code=409, detail="Embedding backfill already running")
+        raise HTTPException(status_code=409, detail="Embedding backfill already in progress")
     background_tasks.add_task(_embed_backfill)
     return {"detail": "Embedding backfill started", "running": True}
 
@@ -884,10 +884,10 @@ async def start_ai_auto_tag(background_tasks: BackgroundTasks):
     if not cfg["enabled"] or not cfg["api_key"]:
         raise HTTPException(
             status_code=400,
-            detail="AI is not configured (enable AI and set an API key).",
+            detail="AI is not configured.",
         )
     if _ai_tag_progress["running"]:
-        raise HTTPException(status_code=409, detail="AI auto-tag already running")
+        raise HTTPException(status_code=409, detail="AI auto-tag already in progress")
     background_tasks.add_task(_ai_auto_tag_all)
     return {"detail": "AI auto-tag started", "running": True}
 
