@@ -455,7 +455,7 @@ onBeforeUnmount(() => {
                              sheet scrolls; tapping activates orbit for this model. -->
                         <button v-if="!viewerInteractive && !viewerLoading && !viewerFailed && selectedModel.status !== 'error'"
                                 class="viewer-tap-gate" @click="viewerInteractive = true">
-                            <span class="viewer-tap-pill">Tap to rotate</span>
+                            <span class="viewer-tap-pill">Tap to interact</span>
                         </button>
                         <!-- Thumbnail underlay so opening feels instant while 3D loads -->
                         <img v-if="viewerLoading && selectedModel.status !== 'error'"
@@ -474,13 +474,13 @@ onBeforeUnmount(() => {
                         <div v-else-if="selectedModel.status === 'error'" class="viewer-error-notice">
                             <span v-html="ICONS.cube"></span>
                             <span>3D preview disabled</span>
-                            <span class="viewer-error-reason">{{ selectedModel.error_reason || 'This model failed to process' }}</span>
+                            <span class="viewer-error-reason">{{ selectedModel.error_reason || 'Processing failed' }}</span>
                         </div>
                         <!-- Every load path failed: say so and offer a way on -->
                         <div v-else-if="viewerFailed" class="viewer-error-notice" role="alert">
                             <span v-html="ICONS.cube"></span>
                             <span>Couldn't show this model in 3D</span>
-                            <span class="viewer-error-reason">The file may be missing, damaged or in a form the viewer can't read.</span>
+                            <span class="viewer-error-reason">Couldn't load the file.</span>
                             <span class="viewer-error-actions">
                                 <button type="button" class="btn btn-secondary btn-sm" @click="emit('retryViewer')">Try again</button>
                                 <a class="btn btn-secondary btn-sm" :href="'/api/models/' + selectedModel.id + '/download'">Download</a>
@@ -502,7 +502,7 @@ onBeforeUnmount(() => {
                     -->
                     <div class="viewer-toolbar">
                         <button class="btn viewer-tool" @click="cameraView = 'iso'; emit('resetView')"
-                                title="Point the camera back at the model">
+                                title="Reset the camera">
                             <span v-html="ICONS.refresh"></span> Reset
                         </button>
 
@@ -536,12 +536,12 @@ onBeforeUnmount(() => {
                         <span class="viewer-tool-sep" aria-hidden="true"></span>
                         <button class="btn viewer-tool viewer-tool-wide" :class="{ 'btn-active': viewerMeasuring }"
                                 @click="emit('toggleMeasuring')"
-                                title="Tap two points on the model for a distance">
+                                title="Select two points to measure the distance">
                             {{ viewerMeasuredMm != null ? viewerMeasuredMm.toFixed(1) + ' mm' : 'Measure' }}
                         </button>
                         <button class="btn viewer-tool viewer-tool-wide" :class="{ 'btn-active': viewerClipping }"
                                 @click="emit('toggleClipping')"
-                                title="Slice the model open to inspect the interior">
+                                title="Show a cross-section of the model">
                             Slice
                         </button>
                         <input v-if="viewerClipping" type="range" min="0" max="1" step="0.01"
@@ -550,7 +550,7 @@ onBeforeUnmount(() => {
                                title="Cross-section height" aria-label="Cross-section height">
                         <button class="btn viewer-tool viewer-tool-wide" :class="{ 'btn-active': bedVisible }"
                                 @click="emit('toggleBed')"
-                                :title="bedConfig.enabled ? bedConfig.width + '×' + bedConfig.depth + '×' + bedConfig.height + 'mm' : 'Enable the print bed in Settings first'">
+                                :title="bedConfig.enabled ? bedConfig.width + '×' + bedConfig.depth + '×' + bedConfig.height + 'mm' : 'Print bed is not enabled'">
                             Bed
                         </button>
 
@@ -565,13 +565,13 @@ onBeforeUnmount(() => {
                             <div v-if="overflowOpen" class="viewer-overflow-menu">
                                 <button class="viewer-overflow-item" :class="{ active: viewerOrtho }"
                                         @click="emit('toggleOrtho')">
-                                    <span>Flat (orthographic) view</span>
+                                    <span>Orthographic view</span>
                                     <span class="viewer-overflow-state">{{ viewerOrtho ? 'On' : 'Off' }}</span>
                                 </button>
 
                                 <button class="viewer-overflow-item viewer-overflow-narrow" :class="{ active: viewerMeasuring }"
                                         @click="emit('toggleMeasuring')">
-                                    <span>Measure a distance</span>
+                                    <span>Measure</span>
                                     <span class="viewer-overflow-state">
                                         {{ viewerMeasuredMm != null ? viewerMeasuredMm.toFixed(1) + ' mm' : (viewerMeasuring ? 'Tap two points' : '') }}
                                     </span>
@@ -579,7 +579,7 @@ onBeforeUnmount(() => {
 
                                 <button class="viewer-overflow-item viewer-overflow-narrow" :class="{ active: viewerClipping }"
                                         @click="emit('toggleClipping')">
-                                    <span>Slice it open</span>
+                                    <span>Slice</span>
                                     <span class="viewer-overflow-state">{{ viewerClipping ? 'On' : 'Off' }}</span>
                                 </button>
                                 <div v-if="viewerClipping" class="viewer-overflow-slider viewer-overflow-narrow">
@@ -592,8 +592,8 @@ onBeforeUnmount(() => {
 
                                 <button class="viewer-overflow-item viewer-overflow-narrow" :class="{ active: bedVisible }"
                                         @click="emit('toggleBed')"
-                                        :title="bedConfig.enabled ? bedConfig.width + '×' + bedConfig.depth + '×' + bedConfig.height + 'mm' : 'Enable the print bed in Settings first'">
-                                    <span>Show my print bed</span>
+                                        :title="bedConfig.enabled ? bedConfig.width + '×' + bedConfig.depth + '×' + bedConfig.height + 'mm' : 'Print bed is not enabled'">
+                                    <span>Show print bed</span>
                                     <span class="viewer-overflow-state"
                                           :class="bedVisible ? (bedFits ? 'text-success' : 'text-danger') : ''">
                                         {{ bedVisible ? (bedFits ? 'Fits' : 'Too large') : (bedConfig.enabled ? 'Off' : 'Not set up') }}
@@ -603,7 +603,7 @@ onBeforeUnmount(() => {
                                 <button v-if="viewerDecimated && !viewerLoading" class="viewer-overflow-item"
                                         @click="emit('loadFullResolution')">
                                     <span>Load full detail</span>
-                                    <span class="viewer-overflow-state">simplified now</span>
+                                    <span class="viewer-overflow-state">showing simplified</span>
                                 </button>
 
                             </div>
@@ -654,7 +654,7 @@ onBeforeUnmount(() => {
                                     <span class="dim-unit">mm</span>
                                 </div>
                                 <p v-if="bedFit" class="dims-fit" :class="bedFit.fits ? 'dims-fit-ok' : 'dims-fit-no'">
-                                    {{ bedFit.fits ? 'Fits your' : 'Larger than your' }}
+                                    {{ bedFit.fits ? 'Fits the' : 'Larger than the' }}
                                     {{ bedFit.label }} bed
                                 </p>
                             </div>
@@ -695,7 +695,7 @@ onBeforeUnmount(() => {
                                               @blur="emit('saveDesc')"
                                               @keydown.escape.stop="emit('update:isEditingDesc', false)"
                                               aria-label="Description"
-                                              placeholder="What is it, what does it fit, print settings…"
+                                              placeholder="Description"
                                               @vue:mounted="$event.el.focus()"></textarea>
                                 </div>
                             </div>
@@ -882,13 +882,13 @@ onBeforeUnmount(() => {
                                         </span>
                                     </div>
                                     <div v-if="selectedModel.zip_path" class="info-field" style="margin-top:4px">
-                                        <span class="field-label">Zip Archive</span>
+                                        <span class="field-label">Zip archive</span>
                                         <span class="field-value field-value-path">
                                             {{ selectedModel.zip_path }}
                                         </span>
                                     </div>
                                     <div v-if="selectedModel.zip_entry" class="info-field">
-                                        <span class="field-label">Zip Entry</span>
+                                        <span class="field-label">Zip entry</span>
                                         <span class="field-value field-value-path">
                                             {{ selectedModel.zip_entry }}
                                         </span>
@@ -909,7 +909,6 @@ onBeforeUnmount(() => {
                                         <button class="btn btn-sm btn-secondary" @click="emit('renameModelFile')" title="Rename the file on disk to match the model name">
                                             <span v-html="ICONS.edit"></span> Rename file on disk
                                         </button>
-                                        <p class="text-muted text-sm">Renames the actual file to match the model name above.</p>
                                     </div>
                                 </div>
                             </div>
@@ -1020,7 +1019,7 @@ onBeforeUnmount(() => {
                                     </div>
                                 </div>
                                 <div v-else-if="!variantPickerOpen" class="text-muted text-sm">
-                                    No variants yet. Link supported/unsupported versions, scales or remixes of this model.
+                                    No variants. Link other versions, scales or remixes of this model.
                                 </div>
 
                                 <!-- Link picker -->
@@ -1051,7 +1050,7 @@ onBeforeUnmount(() => {
                             <div class="disclosure" v-if="relatedModels.length > 0">
                                 <button class="disclosure-head" @click="toggleSection('related')"
                                         :aria-expanded="String(!!openSections.related)">
-                                    <span class="disclosure-label">Other models here</span>
+                                    <span class="disclosure-label">Other models in this folder or zip</span>
                                     <span class="disclosure-count">{{ relatedModels.length }}</span>
                                     <span class="disclosure-chevron" :class="{ open: openSections.related }" v-html="ICONS.chevron"></span>
                                 </button>
@@ -1113,7 +1112,7 @@ onBeforeUnmount(() => {
                                     <span v-html="ICONS.collection"></span>Add to collection
                                 </button>
                                 <button role="menuitem" @click="runAction('regenerateThumbnail')">
-                                    <span v-html="ICONS.image"></span>Redo the card thumbnail
+                                    <span v-html="ICONS.image"></span>Regenerate thumbnail
                                 </button>
                                 <button role="menuitem" class="danger" @click="runAction('deleteModel', selectedModel)">
                                     <span v-html="ICONS.trash"></span>Delete model…

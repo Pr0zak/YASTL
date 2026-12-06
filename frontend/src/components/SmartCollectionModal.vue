@@ -159,7 +159,7 @@ function toggleRules() {
                         <span v-else-if="previewCount != null">
                             <strong>{{ previewCount }}</strong> model{{ previewCount === 1 ? '' : 's' }} match
                         </span>
-                        <span v-else class="text-muted">Add a rule to preview matches</span>
+                        <span v-else class="text-muted">Add a rule to count matches</span>
                     </div>
 
                     <div class="form-row">

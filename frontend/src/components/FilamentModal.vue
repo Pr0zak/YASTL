@@ -56,7 +56,7 @@ function g(v) { return v == null ? null : Math.round(v); }
 
 <template>
     <AppDialog :show="showFilament" title="Filament" size="md"
-               :subtitle="filaments.length ? `${filaments.filter(f => f.status === 'active').length} active spools` : ''"
+               :subtitle="filaments.length ? `${filaments.filter(f => f.status === 'active').length} active spool${filaments.filter(f => f.status === 'active').length === 1 ? '' : 's'}` : ''"
                @close="emit('close')">
         <template #headerExtra>
             <button v-if="!showForm && filaments.length" class="btn btn-primary btn-sm filament-add-top" @click="openAdd">
@@ -105,8 +105,8 @@ function g(v) { return v == null ? null : Math.round(v); }
         <div v-if="filaments.length === 0 && !showForm" class="dialog-empty">
             <div class="dialog-empty-icon" v-html="ICONS.spool"></div>
             <div class="dialog-empty-title">No spools yet</div>
-            <p class="dialog-empty-text">Keep track of what's on the shelf and how much is left on each spool.</p>
-            <button class="btn btn-primary" @click="openAdd"><span v-html="ICONS.plus"></span> Add your first spool</button>
+            <p class="dialog-empty-text">Spools and the filament left on each.</p>
+            <button class="btn btn-primary" @click="openAdd"><span v-html="ICONS.plus"></span> Add a spool</button>
         </div>
         <ul v-else-if="filaments.length" class="filament-list">
             <li v-for="f in filaments" :key="f.id" class="filament-row"
