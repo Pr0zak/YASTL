@@ -17,7 +17,7 @@ from app.services.preview import (
     write_preview_cache,
 )
 from app.api._helpers import apply_auto_tags
-from app.workers import get_pool, log_memory, tick_job, maybe_recycle, run_cpu_job
+from app.workers import log_memory, run_cpu_job
 
 logger = logging.getLogger(__name__)
 
@@ -446,8 +446,9 @@ async def _regenerate_all_thumbnails(
 ) -> None:
     """Walk all models and regenerate their thumbnails.
 
-    Runs thumbnail generation in a ProcessPoolExecutor so the event loop
-    stays responsive on another core while CPU-bound rendering happens.
+    Runs in the worker process so the event loop stays responsive.
+    ``run_cpu_job`` replaces a worker that crashes or hangs; submitting to the
+    pool directly left it broken, and every model after the crash failed too.
     """
     from app.services import zip_handler
 
@@ -493,19 +494,16 @@ async def _regenerate_all_thumbnails(
             thumb_filename: str | None = None
             file_format = (row["file_format"] or "").upper()
             if file_format == "3MF":
-                thumb_filename = await loop.run_in_executor(
-                    get_pool(),
+                thumb_filename = await run_cpu_job(
                     thumbnail.extract_3mf_thumbnail,
                     render_path,
                     thumbnail_path,
                     model_id,
                 )
-                tick_job()
 
             # Fall back to rendered thumbnail
             if thumb_filename is None:
-                thumb_filename = await loop.run_in_executor(
-                    get_pool(),
+                thumb_filename = await run_cpu_job(
                     thumbnail.generate_thumbnail,
                     render_path,
                     thumbnail_path,
@@ -513,8 +511,6 @@ async def _regenerate_all_thumbnails(
                     mode,
                     quality,
                 )
-                tick_job()
-            maybe_recycle()
             if thumb_filename is not None:
                 async with get_db() as db:
                     await db.execute(

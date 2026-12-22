@@ -197,7 +197,10 @@ async def list_models(
         total_files = total + sum(g["count"] - 1 for g in zip_group_map.values())
 
         # Fetch the page of models with sorting
-        order_sql = f"m.{sort_by} {sort_order}"
+        # Names sort the way people read them, not capitals first. The id
+        # settles ties, so a model cannot repeat or vanish between pages.
+        collate = " COLLATE NOCASE" if sort_by == "name" else ""
+        order_sql = f"m.{sort_by}{collate} {sort_order}, m.id {sort_order}"
         fav_prefix = ""
         fav_join = ""
         if favorites_first:

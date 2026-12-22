@@ -298,8 +298,11 @@ async def search_models(
             "vertex_count", "face_count",
         }
         direction = "ASC" if sort_order.lower() == "asc" else "DESC"
+        # Same ordering as GET /api/models: names ignore case, ids settle ties.
+        collate = " COLLATE NOCASE" if sort_by == "name" else ""
         explicit_order = (
-            f"m.{sort_by} {direction}" if sort_by in allowed_sort else None
+            f"m.{sort_by}{collate} {direction}, m.id {direction}"
+            if sort_by in allowed_sort else None
         )
 
         if use_fts:
@@ -315,7 +318,7 @@ async def search_models(
                     WHERE models_fts MATCH ?
                 ) AS fts ON fts.rowid = m.id
                 {where_sql}
-                ORDER BY {explicit_order or 'fts.rank'}
+                ORDER BY {explicit_order or 'fts.rank, m.id'}
                 LIMIT ? OFFSET ?
             """
             page_params = [sanitized_q] + params + [limit, offset]
@@ -323,7 +326,7 @@ async def search_models(
             query_sql = f"""
                 SELECT m.* FROM models m
                 {where_sql}
-                ORDER BY {explicit_order or 'm.updated_at DESC'}
+                ORDER BY {explicit_order or 'm.updated_at DESC, m.id DESC'}
                 LIMIT ? OFFSET ?
             """
             page_params = params + [limit, offset]

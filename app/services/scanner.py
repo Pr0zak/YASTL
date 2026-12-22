@@ -44,6 +44,14 @@ MAX_FILE_SIZE_MB: int = 80
 # process is killed and the file is recorded as an error.
 FILE_TIMEOUT_SECONDS: int = 300  # 5 minutes
 
+# Collection that gathers the files recorded with status='error'.
+ERROR_COLLECTION_NAME: str = "Failed to Process"
+
+ZIP_LISTING_SQL: str = (
+    "INSERT OR REPLACE INTO zip_archives (zip_path, mtime, file_size, entries) "
+    "VALUES (?, ?, ?, ?)"
+)
+
 
 class Scanner:
     """Scans library directories for 3D model files and indexes them in the database.
@@ -188,6 +196,7 @@ class Scanner:
             "moved_files": 0,
             "missing_files": 0,
             "reactivated_files": 0,
+            "updated_files": 0,
             "errors": 0,
         }
 
@@ -207,6 +216,10 @@ class Scanner:
         loop = asyncio.get_running_loop()
         # Per-library items: {library_id: [(file_path, scan_root), ...]}
         library_items: dict[int, list[tuple[Path, Path]]] = {}
+        # Libraries whose listing cannot be trusted: a folder failed to list, or
+        # the root is empty, which is what a dropped NFS mount looks like. "Not
+        # found" means nothing there, so nothing is marked missing or moved.
+        incomplete: set[int] = set()
 
         for lib in libraries:
             if self._cancel_requested:
@@ -219,10 +232,19 @@ class Scanner:
                 )
                 continue
 
+            walk_errors: list[OSError] = []
             files: list[Path] = await loop.run_in_executor(
-                None, self._discover_files, scan_root
+                None, self._discover_files, scan_root, walk_errors
             )
             library_items[library_id] = [(f, scan_root) for f in files]
+            if walk_errors or (not files and self._is_empty_dir(scan_root)):
+                incomplete.add(library_id)
+                logger.warning(
+                    "Library '%s' could not be read completely (%s); models not "
+                    "found in this scan keep their current status",
+                    lib["name"],
+                    walk_errors[0] if walk_errors else f"{scan_root} is empty",
+                )
 
         # Separate zip files from regular model files per library and
         # expand zip contents into a flat list for processing after
@@ -230,6 +252,13 @@ class Scanner:
         zip_entries: list[
             tuple[Path, str, int, Path]
         ] = []  # (zip_path, entry, lib_id, root)
+        # Archives that could not be opened this time, and archives whose
+        # contents changed since the last scan.
+        unreadable_zips: set[str] = set()
+        changed_zips: set[str] = set()
+        # New listings for changed archives. Written once their entries have
+        # been refreshed, so a cancelled scan does not lose track of them.
+        changed_listings: list[tuple] = []
 
         # Zip entry listings are cached by (mtime, size): unchanged
         # archives skip the re-read entirely — opening thousands of zips
@@ -264,24 +293,32 @@ class Scanner:
                         ):
                             entries = json.loads(cached["entries"] or "[]")
                         else:
-                            entries = await loop.run_in_executor(
-                                None,
-                                zip_handler.list_models_in_zip,
-                                zip_str,
-                                self.supported_extensions,
-                            )
-                            if st is not None:
-                                await cache_db.execute(
-                                    "INSERT OR REPLACE INTO zip_archives "
-                                    "(zip_path, mtime, file_size, entries) "
-                                    "VALUES (?, ?, ?, ?)",
-                                    (
-                                        zip_str,
-                                        st.st_mtime,
-                                        st.st_size,
-                                        json.dumps(entries),
-                                    ),
+                            try:
+                                entries = await loop.run_in_executor(
+                                    None,
+                                    zip_handler.read_model_entries,
+                                    zip_str,
+                                    self.supported_extensions,
                                 )
+                            except Exception as exc:  # noqa: BLE001
+                                # Caching this as "no models" would keep the
+                                # archive's models missing until it changed.
+                                logger.warning(
+                                    "Could not read zip %s: %s", zip_str, exc
+                                )
+                                unreadable_zips.add(zip_str)
+                                continue
+                            if cached is not None:
+                                changed_zips.add(zip_str)
+                            if st is not None:
+                                listing = (
+                                    zip_str, st.st_mtime, st.st_size,
+                                    json.dumps(entries),
+                                )
+                                if cached is not None and not update_only:
+                                    changed_listings.append(listing)
+                                elif cached is None:
+                                    await cache_db.execute(ZIP_LISTING_SQL, listing)
                         for entry in entries:
                             zip_entries.append(
                                 (file_path, entry, library_id, scan_root)
@@ -343,6 +380,9 @@ class Scanner:
                     # Categorise paths
                     orphaned_paths = db_path_set - disk_paths
 
+                    if library_id in incomplete:
+                        orphaned_paths = set()
+
                     # Build orphan hash index: {hash: [record, ...]}
                     for rec in db_records:
                         if rec["file_path"] in orphaned_paths and rec["file_hash"]:
@@ -351,16 +391,16 @@ class Scanner:
                     # Reactivate previously-missing files found at their original path
                     for rec in db_records:
                         if rec["file_path"] in disk_paths and rec["status"] == "missing":
-                            await db.execute(
-                                "UPDATE models SET status = 'active', updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                                (rec["id"],),
-                            )
+                            await self._reactivate(db, rec["id"])
                             stats["reactivated_files"] += 1
                             logger.info(
                                 "Reactivated previously-missing model id=%d  %s",
                                 rec["id"],
                                 rec["file_path"],
                             )
+                    # Do not carry an open write transaction into the worker
+                    # jobs below; it would lock out every other writer.
+                    await db.commit()
 
                 # Process each file on disk
                 for file_path, scan_root in items:
@@ -375,10 +415,14 @@ class Scanner:
                                 folder_meta_cache=folder_meta_cache,
                                 error_collection_cache=error_collection_cache,
                                 auto_tag=auto_tag,
+                                refresh_changed=not update_only,
                             ),
                             timeout=FILE_TIMEOUT_SECONDS,
                         )
-                        if result == "new":
+                        if result == "updated":
+                            stats["updated_files"] += 1
+                            await db.commit()
+                        elif result == "new":
                             stats["new_files"] += 1
                             # Commit after each new file so progress survives restarts
                             await db.commit()
@@ -390,56 +434,11 @@ class Scanner:
                             await db.commit()
                         else:
                             stats["skipped_files"] += 1
-                    except asyncio.TimeoutError:
-                        logger.error(
-                            "Timeout (%ds) processing %s — killing worker",
-                            FILE_TIMEOUT_SECONDS,
-                            file_path,
-                        )
-                        recover_pool()
-                        try:
-                            file_size = file_path.stat().st_size
-                        except OSError:
-                            file_size = None
-                        await self._insert_error_model(
-                            db, str(file_path),
-                            f"Processing timeout ({FILE_TIMEOUT_SECONDS}s)",
-                            library_id, file_size=file_size,
+                    except Exception as exc:  # noqa: BLE001 - recorded on the model
+                        await self._record_failure(
+                            db, exc, str(file_path), library_id,
                             error_collection_cache=error_collection_cache,
                         )
-                        await db.commit()
-                        stats["errors"] += 1
-                    except concurrent.futures.process.BrokenProcessPool:
-                        logger.error(
-                            "Worker crashed processing %s — recovering pool",
-                            file_path,
-                        )
-                        recover_pool()
-                        try:
-                            file_size = file_path.stat().st_size
-                        except OSError:
-                            file_size = None
-                        await self._insert_error_model(
-                            db, str(file_path),
-                            "Worker process crashed (out of memory)",
-                            library_id, file_size=file_size,
-                            error_collection_cache=error_collection_cache,
-                        )
-                        await db.commit()
-                        stats["errors"] += 1
-                    except Exception as exc:
-                        logger.exception("Error processing %s", file_path)
-                        try:
-                            file_size = file_path.stat().st_size
-                        except OSError:
-                            file_size = None
-                        await self._insert_error_model(
-                            db, str(file_path),
-                            f"Processing error: {exc}",
-                            library_id, file_size=file_size,
-                            error_collection_cache=error_collection_cache,
-                        )
-                        await db.commit()
                         stats["errors"] += 1
                     finally:
                         self.processed_files += 1
@@ -457,6 +456,8 @@ class Scanner:
                     # Mark remaining orphans (not matched by moves) as missing
                     for records in orphan_index.values():
                         for rec in records:
+                            if rec["status"] == "missing":
+                                continue
                             await db.execute(
                                 "UPDATE models SET status = 'missing', updated_at = CURRENT_TIMESTAMP WHERE id = ?",
                                 (rec["id"],),
@@ -490,21 +491,16 @@ class Scanner:
                     "UPDATE libraries SET last_scanned_at = CURRENT_TIMESTAMP WHERE id = ?",
                     (library_id,),
                 )
+                await db.commit()
 
-            # Pre-compute zip metadata (once per zip file)
+            # Metadata is read once per zip, and only for a zip with an entry that
+            # is not indexed yet: opening every archive over NFS on every scan
+            # would undo the listing cache above.
             zip_meta_cache: dict[str, dict] = {}
-            for zip_path, entry_name, library_id, scan_root in zip_entries:
-                if self._cancel_requested:
-                    break
-                zp_str = str(zip_path)
-                if zp_str not in zip_meta_cache:
-                    try:
-                        zip_meta_cache[zp_str] = await loop.run_in_executor(
-                            None, extract_zip_metadata, zip_path
-                        )
-                    except Exception:
-                        logger.debug("Failed to extract zip metadata: %s", zp_str)
-                        zip_meta_cache[zp_str] = {}
+            cursor = await db.execute(
+                "SELECT file_path FROM models WHERE zip_path IS NOT NULL"
+            )
+            indexed_entries = {r["file_path"] for r in await cursor.fetchall()}
 
             # Process model entries inside zip archives
             for zip_path, entry_name, library_id, scan_root in zip_entries:
@@ -512,18 +508,34 @@ class Scanner:
                     logger.info("Scan cancelled by user (zip phase)")
                     break
                 logger.debug("Processing zip entry: %s::%s", zip_path, entry_name)
+                zp_str = str(zip_path)
+                refresh = not update_only and zp_str in changed_zips
+                known = (
+                    zip_handler.make_zip_file_path(zp_str, entry_name)
+                    in indexed_entries
+                )
+                if known and not refresh:
+                    stats["skipped_files"] += 1
+                    self.processed_files += 1
+                    continue
+                if not known and zp_str not in zip_meta_cache:
+                    zip_meta_cache[zp_str] = await self._read_zip_meta(zip_path)
                 try:
-                    zip_meta = zip_meta_cache.get(str(zip_path), {})
+                    zip_meta = zip_meta_cache.get(zp_str, {})
                     result = await asyncio.wait_for(
                         self._process_zip_entry(
                             db, zip_path, entry_name, loop, library_id, scan_root,
                             zip_meta=zip_meta,
                             error_collection_cache=error_collection_cache,
                             auto_tag=auto_tag,
+                            refresh=refresh,
                         ),
                         timeout=FILE_TIMEOUT_SECONDS,
                     )
-                    if result is True:
+                    if result == "updated":
+                        stats["updated_files"] += 1
+                        await db.commit()
+                    elif result is True:
                         stats["new_files"] += 1
                         # Commit after each new zip entry so progress survives restarts
                         await db.commit()
@@ -532,49 +544,13 @@ class Scanner:
                         await db.commit()
                     else:
                         stats["skipped_files"] += 1
-                except asyncio.TimeoutError:
-                    logger.error(
-                        "Timeout (%ds) processing %s::%s — killing worker",
-                        FILE_TIMEOUT_SECONDS,
-                        zip_path,
-                        entry_name,
-                    )
-                    recover_pool()
-                    synthetic_path = zip_handler.make_zip_file_path(str(zip_path), entry_name)
-                    await self._insert_error_model(
-                        db, synthetic_path,
-                        f"Processing timeout ({FILE_TIMEOUT_SECONDS}s)",
-                        library_id, zip_path=str(zip_path), zip_entry=entry_name,
+                except Exception as exc:  # noqa: BLE001 - recorded on the model
+                    await self._record_failure(
+                        db, exc,
+                        zip_handler.make_zip_file_path(zp_str, entry_name),
+                        library_id, zip_path=zp_str, zip_entry=entry_name,
                         error_collection_cache=error_collection_cache,
                     )
-                    await db.commit()
-                    stats["errors"] += 1
-                except concurrent.futures.process.BrokenProcessPool:
-                    logger.error(
-                        "Worker crashed processing %s in %s — recovering pool",
-                        entry_name,
-                        zip_path,
-                    )
-                    recover_pool()
-                    synthetic_path = zip_handler.make_zip_file_path(str(zip_path), entry_name)
-                    await self._insert_error_model(
-                        db, synthetic_path,
-                        "Worker process crashed (out of memory)",
-                        library_id, zip_path=str(zip_path), zip_entry=entry_name,
-                        error_collection_cache=error_collection_cache,
-                    )
-                    await db.commit()
-                    stats["errors"] += 1
-                except Exception as exc:
-                    logger.exception("Error processing %s in %s", entry_name, zip_path)
-                    synthetic_path = zip_handler.make_zip_file_path(str(zip_path), entry_name)
-                    await self._insert_error_model(
-                        db, synthetic_path,
-                        f"Processing error: {exc}",
-                        library_id, zip_path=str(zip_path), zip_entry=entry_name,
-                        error_collection_cache=error_collection_cache,
-                    )
-                    await db.commit()
                     stats["errors"] += 1
                 finally:
                     self.processed_files += 1
@@ -590,24 +566,24 @@ class Scanner:
                 }
                 for lib_id in all_lib_ids:
                     cursor = await db.execute(
-                        "SELECT id, file_path, status FROM models WHERE library_id = ? AND zip_path IS NOT NULL",
+                        "SELECT id, file_path, zip_path, status FROM models WHERE library_id = ? AND zip_path IS NOT NULL",
                         (lib_id,),
                     )
                     zip_db_records = [dict(r) for r in await cursor.fetchall()]
                     for rec in zip_db_records:
                         if rec["file_path"] in discovered_zip_paths:
                             if rec["status"] == "missing":
-                                await db.execute(
-                                    "UPDATE models SET status = 'active', updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                                    (rec["id"],),
-                                )
+                                await self._reactivate(db, rec["id"])
                                 stats["reactivated_files"] += 1
                                 logger.info(
                                     "Reactivated zip entry: id=%d  %s",
                                     rec["id"],
                                     rec["file_path"],
                                 )
-                        else:
+                        elif (
+                            lib_id not in incomplete
+                            and rec["zip_path"] not in unreadable_zips
+                        ):
                             if rec["status"] != "missing":
                                 await db.execute(
                                     "UPDATE models SET status = 'missing', updated_at = CURRENT_TIMESTAMP WHERE id = ?",
@@ -619,6 +595,9 @@ class Scanner:
                                     rec["id"],
                                     rec["file_path"],
                                 )
+
+            if not self._cancel_requested and changed_listings:
+                await db.executemany(ZIP_LISTING_SQL, changed_listings)
 
             # Update last_scanned_at for libraries that only had zip entries
             zip_only_libs = {lid for _, _, lid, _ in zip_entries} - set(library_items.keys())
@@ -639,10 +618,11 @@ class Scanner:
         status_label = "Scan cancelled" if cancelled else "Scan complete"
         log_memory("scan_complete")
         logger.info(
-            "%s -- total=%d new=%d moved=%d skipped=%d missing=%d reactivated=%d errors=%d",
+            "%s -- total=%d new=%d updated=%d moved=%d skipped=%d missing=%d reactivated=%d errors=%d",
             status_label,
             stats["total_files"],
             stats["new_files"],
+            stats["updated_files"],
             stats["moved_files"],
             stats["skipped_files"],
             stats["missing_files"],
@@ -660,6 +640,7 @@ class Scanner:
                     "scan_complete",
                     {
                         "new": stats["new_files"],
+                        "updated": stats["updated_files"],
                         "moved": stats["moved_files"],
                         "missing": stats["missing_files"],
                         "reactivated": stats["reactivated_files"],
@@ -676,19 +657,395 @@ class Scanner:
     # File discovery
     # ------------------------------------------------------------------
 
-    def _discover_files(self, scan_path: Path) -> list[Path]:
+    def _discover_files(
+        self, scan_path: Path, errors: list[OSError] | None = None
+    ) -> list[Path]:
         """Synchronously walk the scan_path and return all matching file paths.
 
         Also discovers ``.zip`` files so that their contents can be
-        scanned for models.
+        scanned for models. ``os.walk`` skips a folder it cannot list without
+        saying so; those failures are appended to ``errors``.
         """
         matches: list[Path] = []
-        for dirpath, _dirnames, filenames in os.walk(scan_path):
+        onerror = errors.append if errors is not None else None
+        for dirpath, _dirnames, filenames in os.walk(scan_path, onerror=onerror):
             for fname in filenames:
                 suffix = Path(fname).suffix.lower()
                 if suffix in self.supported_extensions or suffix == ".zip":
                     matches.append(Path(dirpath) / fname)
         return matches
+
+    @staticmethod
+    def _is_empty_dir(path: Path) -> bool:
+        """True when a directory has no entries at all, or cannot be listed."""
+        try:
+            with os.scandir(path) as entries:
+                return next(entries, None) is None
+        except OSError:
+            return True
+
+    @staticmethod
+    async def _read_zip_meta(zip_path: Path) -> dict:
+        """README/attribution metadata for a zip, or ``{}`` when unreadable."""
+        try:
+            return await asyncio.to_thread(extract_zip_metadata, zip_path)
+        except Exception:  # noqa: BLE001 - metadata is best-effort
+            logger.debug("Failed to extract zip metadata: %s", zip_path)
+            return {}
+
+    # ------------------------------------------------------------------
+    # Indexing single files (used by the file watcher)
+    # ------------------------------------------------------------------
+
+    async def _open_db(self) -> aiosqlite.Connection:
+        db = await aiosqlite.connect(self.db_path)
+        db.row_factory = aiosqlite.Row
+        await db.execute("PRAGMA journal_mode=WAL")
+        await db.execute("PRAGMA foreign_keys=ON")
+        await db.execute("PRAGMA busy_timeout = 5000")
+        return db
+
+    async def index_file(
+        self, file_path: str, library_id: int | None, scan_root: str | None
+    ) -> str:
+        """Index one file, or refresh it if it is known and has changed.
+
+        The file watcher calls this so that a file it finds gets exactly what
+        a scan would give it. Returns what :meth:`_process_file` returns, or
+        ``"error"`` when processing failed (recorded on the model).
+        """
+        path = Path(file_path)
+        errors: dict[str, int] = {}
+        db = await self._open_db()
+        try:
+            auto_tag = await get_setting("auto_tag_on_scan", "false") == "true"
+            try:
+                result = await asyncio.wait_for(
+                    self._process_file(
+                        db, path, asyncio.get_running_loop(), library_id,
+                        Path(scan_root) if scan_root else path.parent,
+                        folder_meta_cache={},
+                        error_collection_cache=errors,
+                        auto_tag=auto_tag,
+                        refresh_changed=True,
+                    ),
+                    timeout=FILE_TIMEOUT_SECONDS,
+                )
+            except Exception as exc:  # noqa: BLE001 - recorded on the model
+                await self._record_failure(
+                    db, exc, file_path, library_id, error_collection_cache=errors
+                )
+                return "error"
+            await db.commit()
+            return result
+        finally:
+            await db.close()
+
+    async def index_zip(
+        self, zip_path: str, library_id: int | None, scan_root: str | None
+    ) -> int:
+        """Bring the database in line with one zip archive's contents.
+
+        New entries are indexed, entries whose bytes changed are refreshed and
+        entries that are gone are marked missing. An archive that cannot be
+        opened (often one that is still being copied) changes nothing.
+        Returns the number of model entries in the archive.
+        """
+        loop = asyncio.get_running_loop()
+        path = Path(zip_path)
+        root = Path(scan_root) if scan_root else path.parent
+        try:
+            st = await asyncio.to_thread(os.stat, zip_path)
+            entries = await asyncio.to_thread(
+                zip_handler.read_model_entries, zip_path, self.supported_extensions
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Could not read zip %s: %s", zip_path, exc)
+            return 0
+
+        errors: dict[str, int] = {}
+        zip_meta: dict | None = None
+        auto_tag = await get_setting("auto_tag_on_scan", "false") == "true"
+        db = await self._open_db()
+        try:
+            cursor = await db.execute(
+                "SELECT file_path FROM models WHERE zip_path = ?", (zip_path,)
+            )
+            known = {r["file_path"] for r in await cursor.fetchall()}
+
+            for entry in entries:
+                synthetic = zip_handler.make_zip_file_path(zip_path, entry)
+                if synthetic not in known and zip_meta is None:
+                    zip_meta = await self._read_zip_meta(path)
+                try:
+                    await asyncio.wait_for(
+                        self._process_zip_entry(
+                            db, path, entry, loop, library_id, root,
+                            zip_meta=zip_meta,
+                            error_collection_cache=errors,
+                            auto_tag=auto_tag,
+                            refresh=True,
+                        ),
+                        timeout=FILE_TIMEOUT_SECONDS,
+                    )
+                    await db.commit()
+                except Exception as exc:  # noqa: BLE001 - recorded on the model
+                    await self._record_failure(
+                        db, exc, synthetic, library_id,
+                        zip_path=zip_path, zip_entry=entry,
+                        error_collection_cache=errors,
+                    )
+
+            present = {zip_handler.make_zip_file_path(zip_path, e) for e in entries}
+            for gone in known - present:
+                await db.execute(
+                    "UPDATE models SET status = 'missing', "
+                    "updated_at = CURRENT_TIMESTAMP "
+                    "WHERE file_path = ? AND status != 'missing'",
+                    (gone,),
+                )
+            # Remember this version, so the next scan does not repeat the work.
+            await db.execute(
+                ZIP_LISTING_SQL,
+                (zip_path, st.st_mtime, st.st_size, json.dumps(entries)),
+            )
+            await db.commit()
+        finally:
+            await db.close()
+        return len(entries)
+
+    # ------------------------------------------------------------------
+    # Shared steps
+    # ------------------------------------------------------------------
+
+    async def _record_failure(
+        self,
+        db: aiosqlite.Connection,
+        exc: Exception,
+        file_path: str,
+        library_id: int | None,
+        zip_path: str | None = None,
+        zip_entry: str | None = None,
+        error_collection_cache: dict[str, int] | None = None,
+    ) -> None:
+        """Log a processing failure, replace a dead worker, record the model."""
+        if isinstance(exc, asyncio.TimeoutError):
+            logger.error(
+                "Timeout (%ds) processing %s — killing worker",
+                FILE_TIMEOUT_SECONDS, file_path,
+            )
+            recover_pool()
+            reason = f"Processing timeout ({FILE_TIMEOUT_SECONDS}s)"
+        elif isinstance(exc, concurrent.futures.process.BrokenProcessPool):
+            logger.error("Worker crashed processing %s — recovering pool", file_path)
+            recover_pool()
+            reason = "Worker process crashed (out of memory)"
+        else:
+            logger.error("Error processing %s", file_path, exc_info=exc)
+            reason = f"Processing error: {exc}"
+
+        # Drop whatever the failed file had written before it failed.
+        await db.rollback()
+        st = None
+        if zip_path is None:
+            try:
+                st = os.stat(file_path)
+            except OSError:
+                pass
+        model_id = await self._insert_error_model(
+            db, file_path, reason, library_id,
+            file_size=st.st_size if st else None,
+            zip_path=zip_path, zip_entry=zip_entry,
+            error_collection_cache=error_collection_cache,
+        )
+        if st is not None:
+            # Record which version failed, so a scan retries it only once the
+            # file changes instead of spending the worker on it every time.
+            await db.execute(
+                "UPDATE models SET file_size = ?, file_mtime = ? WHERE id = ?",
+                (st.st_size, st.st_mtime, model_id),
+            )
+        await db.commit()
+
+    @staticmethod
+    async def _reactivate(db: aiosqlite.Connection, model_id: int) -> None:
+        """Bring back a missing model whose file is on disk again.
+
+        A model that had failed to process before it went missing returns to
+        that state; as 'active' it would be an empty card nothing explains.
+        """
+        await db.execute(
+            "UPDATE models SET status = CASE WHEN error_reason IS NOT NULL "
+            "THEN 'error' ELSE 'active' END, updated_at = CURRENT_TIMESTAMP "
+            "WHERE id = ?",
+            (model_id,),
+        )
+
+    async def _analyse(
+        self, loop: asyncio.AbstractEventLoop, path: str, file_format: str
+    ) -> dict:
+        """Run the worker jobs for one file: geometry, thumbnail and plates.
+
+        Nothing is written to the database here. An INSERT followed by a job
+        held SQLite's write lock for the whole job (minutes for a big mesh), so
+        every other write in the app -- a favourite, a tag -- failed with
+        "database is locked" once its busy timeout ran out. The thumbnail is
+        rendered under a temporary name; the caller renames it to the model id
+        with :meth:`_adopt_thumbnail`, or drops it with
+        :meth:`_discard_temp_thumbnail`.
+        """
+        thumb_mode = await get_setting("thumbnail_mode", "solid")
+        thumb_quality = await get_setting("thumbnail_quality", "fast")
+        token = _temp_thumb_token()
+        extracted_thumb: str | None = None
+        plate_info: dict | None = None
+
+        try:
+            if file_format.upper() == "3MF":
+                # Multi-plate Bambu/Orca detection (cheap zip peek, no trimesh).
+                try:
+                    from app.services.threemf_plates import inspect_3mf
+
+                    info = await loop.run_in_executor(None, inspect_3mf, path)
+                    if info["kind"] == "bambu_project":
+                        plate_info = info
+                except Exception:  # noqa: BLE001 — plate detection is best-effort
+                    pass
+                extracted_thumb = await loop.run_in_executor(
+                    get_pool(),
+                    thumbnail.extract_3mf_thumbnail,
+                    path,
+                    self.thumbnail_path,
+                    token,
+                )
+                tick_job()
+
+            # Single trimesh.load() for both metadata extraction + thumbnail
+            t0 = time.monotonic()
+            result: dict = await loop.run_in_executor(
+                get_pool(),
+                processor.process_and_thumbnail,
+                path,
+                self.thumbnail_path,
+                token,
+                thumb_mode,
+                thumb_quality,
+                extracted_thumb is not None,
+            )
+            tick_job()
+            elapsed = time.monotonic() - t0
+            if elapsed > 10:
+                logger.warning("Slow processing: %.1fs  %s", elapsed, path)
+                log_memory("slow_scan_model")
+                # Force recycle after slow models to shed accumulated memory
+                from app.workers import recycle_pool
+
+                recycle_pool()
+            else:
+                maybe_recycle()
+        except BaseException:
+            self._discard_temp_thumbnail(token)
+            raise
+
+        return {
+            "metadata": result["metadata"],
+            # A slicer's own render, when the 3MF carries one, is preferred.
+            "thumbnail": extracted_thumb or result["thumbnail_filename"],
+            "plate_info": plate_info,
+            "thumb_mode": thumb_mode,
+            "thumb_quality": thumb_quality,
+            "token": token,
+        }
+
+    async def _refresh_model(
+        self,
+        db: aiosqlite.Connection,
+        rec: dict,
+        source_path: str,
+        loop: asyncio.AbstractEventLoop,
+        mtime: float | None = None,
+    ) -> bool:
+        """Re-read a known model whose file may have been replaced.
+
+        The hash decides: identical bytes only record the new modification
+        time. Different bytes replace the geometry, hash and thumbnail and
+        drop cached previews. Name, description, tags, categories and
+        collections belong to the user and are never touched. Returns True
+        when the model was updated. The caller commits.
+        """
+        model_id = rec["id"]
+        file_hash: str = await loop.run_in_executor(
+            get_pool(), hasher.compute_file_hash, source_path
+        )
+        tick_job()
+        file_size = os.path.getsize(source_path)
+
+        if file_hash == rec["file_hash"]:
+            await db.execute(
+                "UPDATE models SET file_mtime = ?, file_size = ? WHERE id = ?",
+                (mtime, file_size, model_id),
+            )
+            return False
+
+        file_format = rec["file_format"] or ""
+        metadata: dict = {}
+        analysis: dict | None = None
+        if file_size > MAX_FILE_SIZE_MB * 1024 * 1024:
+            # Too big to load. The model stays usable (download, tags), but its
+            # old measurements no longer describe the file.
+            logger.warning(
+                "Replaced file is over the %d MB limit, geometry not read: %s",
+                MAX_FILE_SIZE_MB, source_path,
+            )
+        else:
+            analysis = await self._analyse(loop, source_path, file_format)
+            metadata = analysis["metadata"]
+
+        plate_info = analysis["plate_info"] if analysis else None
+        await db.execute(
+            """
+            UPDATE models SET
+                file_size = ?, file_hash = ?, file_mtime = ?,
+                vertex_count = ?, face_count = ?,
+                dimensions_x = ?, dimensions_y = ?, dimensions_z = ?,
+                plate_count = ?, plate_meta = ?,
+                status = 'active', error_reason = NULL,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            """,
+            (
+                file_size, file_hash, mtime,
+                metadata.get("vertex_count"), metadata.get("face_count"),
+                metadata.get("dimensions_x"), metadata.get("dimensions_y"),
+                metadata.get("dimensions_z"),
+                plate_info["plate_count"] if plate_info else None,
+                json.dumps(plate_info["plates"]) if plate_info else None,
+                model_id,
+            ),
+        )
+        if analysis:
+            await self._store_thumbnail(
+                db, model_id, self._adopt_thumbnail(analysis["thumbnail"], model_id),
+                analysis["thumb_mode"], analysis["thumb_quality"],
+            )
+        await self.clear_failure(db, model_id)
+
+        # The preview and zip caches compare modification times, and a file
+        # copied with its old timestamp would keep matching the stale entry.
+        from app.api._helpers import remove_model_caches
+
+        await asyncio.to_thread(remove_model_caches, model_id)
+        logger.info("Refreshed changed model id=%d  %s", model_id, source_path)
+        return True
+
+    @staticmethod
+    async def clear_failure(db: aiosqlite.Connection, model_id: int) -> None:
+        """Take a model that now processes out of "Failed to Process"."""
+        await db.execute(
+            "DELETE FROM collection_models WHERE model_id = ? AND collection_id IN "
+            "(SELECT id FROM collections WHERE name = ?)",
+            (model_id, ERROR_COLLECTION_NAME),
+        )
 
     # ------------------------------------------------------------------
     # Per-file processing
@@ -699,12 +1056,13 @@ class Scanner:
         db: aiosqlite.Connection,
         file_path: Path,
         loop: asyncio.AbstractEventLoop,
-        library_id: int,
+        library_id: int | None,
         scan_root: Path,
         orphan_index: dict[str, list[dict]] | None = None,
         folder_meta_cache: dict[str, dict] | None = None,
         error_collection_cache: dict[str, int] | None = None,
         auto_tag: bool = False,
+        refresh_changed: bool = False,
     ) -> str:
         """Process a single file.
 
@@ -717,28 +1075,48 @@ class Scanner:
         Args:
             folder_meta_cache: Shared cache of folder metadata dicts keyed
                 by directory path string.  Populated lazily.
+            refresh_changed: Re-read a known file whose size or modification
+                time differs from what was recorded.
 
         Returns:
             ``"new"`` if the file was newly inserted, ``"moved"`` if an
-            orphaned record was updated (file was moved), or ``"skipped"``
-            if a record with the same ``file_path`` already exists.
+            orphaned record was updated (file was moved), ``"updated"`` if a
+            known file had been replaced and was re-read, ``"error"`` if it is
+            too large, or ``"skipped"`` if it is already indexed.
         """
         file_path_str = str(file_path)
 
-        # Skip if this file path is already in the database
         cursor = await db.execute(
-            "SELECT id FROM models WHERE file_path = ?", (file_path_str,)
+            "SELECT id, status, file_size, file_mtime, file_hash, file_format "
+            "FROM models WHERE file_path = ?",
+            (file_path_str,),
         )
         existing = await cursor.fetchone()
         if existing is not None:
+            rec = dict(existing)
+            if rec["status"] == "missing":
+                await self._reactivate(db, rec["id"])
+                await db.commit()
+                logger.info(
+                    "Reactivated previously-missing model: id=%d  %s",
+                    rec["id"], file_path_str,
+                )
+            if refresh_changed:
+                return await self._refresh_if_changed(db, rec, file_path_str, loop)
             logger.debug("Skipping already-indexed file: %s", file_path_str)
             return "skipped"
 
         logger.info("Processing new file: %s", file_path_str)
 
+        # Taken before the file is read: a write that lands while it is being
+        # processed then shows up as a newer time and triggers a refresh.
+        file_mtime: float | None = None
+
         # Skip files that are too large (would OOM the worker process)
         try:
-            file_stat_size = file_path.stat().st_size
+            st = file_path.stat()
+            file_mtime = st.st_mtime
+            file_stat_size = st.st_size
             file_size_mb = file_stat_size / (1024 * 1024)
             if file_size_mb > MAX_FILE_SIZE_MB:
                 logger.warning(
@@ -772,7 +1150,6 @@ class Scanner:
                 del orphan_index[file_hash]
 
             model_id = orphan["id"]
-            name = file_path.stem
 
             # For moved files, extract metadata only (no thumbnail regen needed)
             metadata: dict = await loop.run_in_executor(
@@ -785,24 +1162,21 @@ class Scanner:
             await db.execute(
                 """
                 UPDATE models SET
-                    file_path = ?,
-                    name = ?,
                     file_size = ?,
                     file_hash = ?,
+                    file_mtime = ?,
                     vertex_count = ?,
                     face_count = ?,
                     dimensions_x = ?,
                     dimensions_y = ?,
                     dimensions_z = ?,
-                    status = 'active',
-                    updated_at = CURRENT_TIMESTAMP
+                    error_reason = NULL
                 WHERE id = ?
                 """,
                 (
-                    file_path_str,
-                    name,
                     file_size,
                     file_hash,
+                    file_mtime,
                     metadata.get("vertex_count"),
                     metadata.get("face_count"),
                     metadata.get("dimensions_x"),
@@ -812,14 +1186,11 @@ class Scanner:
                 ),
             )
 
-            # Replace category associations with new path-derived categories
-            await db.execute(
-                "DELETE FROM model_categories WHERE model_id = ?", (model_id,)
+            await self.clear_failure(db, model_id)
+            await self.relocate_model(
+                db, model_id, orphan["file_path"], file_path_str,
+                str(scan_root), str(scan_root),
             )
-            await self._create_categories_from_path(db, file_path, model_id, scan_root)
-
-            # Update FTS index (name may have changed)
-            await update_fts_for_model(db, model_id)
 
             logger.info(
                 "Detected moved file: id=%d  %s -> %s",
@@ -858,80 +1229,17 @@ class Scanner:
         source_url = folder_meta.get("source_url")
         license_val = folder_meta.get("license")
 
-        # All worker jobs run before the first write. An INSERT followed by a
-        # job held SQLite's write lock for the whole job (minutes for a big
-        # mesh), so every other write in the app -- a favourite, a tag --
-        # failed with "database is locked" once its busy timeout ran out. The
-        # thumbnail is rendered under a temporary name and renamed to the
-        # model id once the row exists.
-        thumb_mode = await get_setting("thumbnail_mode", "solid")
-        thumb_quality = await get_setting("thumbnail_quality", "fast")
-        skip_thumbnail = False
-        extracted_thumb: str | None = None
-        plate_info: dict | None = None
-        token = _temp_thumb_token()
-
-        try:
-            if file_format.upper() == "3MF":
-                # Multi-plate Bambu/Orca detection (cheap zip peek, no trimesh).
-                try:
-                    from app.services.threemf_plates import inspect_3mf
-                    info = await loop.run_in_executor(None, inspect_3mf, file_path_str)
-                    if info["kind"] == "bambu_project":
-                        plate_info = info
-                except Exception:  # noqa: BLE001 — plate detection is best-effort
-                    pass
-                extracted_thumb = await loop.run_in_executor(
-                    get_pool(),
-                    thumbnail.extract_3mf_thumbnail,
-                    file_path_str,
-                    self.thumbnail_path,
-                    token,
-                )
-                tick_job()
-                if extracted_thumb is not None:
-                    skip_thumbnail = True
-
-            # Single trimesh.load() for both metadata extraction + thumbnail
-            t0 = time.monotonic()
-            result: dict = await loop.run_in_executor(
-                get_pool(),
-                processor.process_and_thumbnail,
-                file_path_str,
-                self.thumbnail_path,
-                token,
-                thumb_mode,
-                thumb_quality,
-                skip_thumbnail,
-            )
-            tick_job()
-            elapsed = time.monotonic() - t0
-            if elapsed > 10:
-                logger.warning(
-                    "Slow processing: %.1fs  %s", elapsed, file_path_str
-                )
-                log_memory("slow_scan_model")
-                # Force recycle after slow models to shed accumulated memory
-                from app.workers import recycle_pool
-                recycle_pool()
-            else:
-                maybe_recycle()
-        except BaseException:
-            self._discard_temp_thumbnail(token)
-            raise
-
-        metadata = result["metadata"]
-        thumb_filename = result["thumbnail_filename"]
-        # If we extracted a 3MF thumbnail, prefer that
-        if skip_thumbnail and extracted_thumb is not None:
-            thumb_filename = extracted_thumb
+        # All worker jobs run before the first write (see _analyse).
+        analysis = await self._analyse(loop, file_path_str, file_format)
+        metadata = analysis["metadata"]
+        plate_info = analysis["plate_info"]
 
         # The watcher may have indexed the same file while the worker ran.
         cursor = await db.execute(
             "SELECT id FROM models WHERE file_path = ?", (file_path_str,)
         )
         if await cursor.fetchone() is not None:
-            self._discard_temp_thumbnail(token)
+            self._discard_temp_thumbnail(analysis["token"])
             return "skipped"
 
         cursor = await db.execute(
@@ -941,8 +1249,8 @@ class Scanner:
                 file_hash, library_id, source_url, license,
                 vertex_count, face_count,
                 dimensions_x, dimensions_y, dimensions_z,
-                plate_count, plate_meta
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                plate_count, plate_meta, file_mtime
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 name,
@@ -961,12 +1269,13 @@ class Scanner:
                 metadata.get("dimensions_z"),
                 plate_info["plate_count"] if plate_info else None,
                 json.dumps(plate_info["plates"]) if plate_info else None,
+                file_mtime,
             ),
         )
         model_id = cursor.lastrowid
         await self._store_thumbnail(
-            db, model_id, self._adopt_thumbnail(thumb_filename, model_id),
-            thumb_mode, thumb_quality,
+            db, model_id, self._adopt_thumbnail(analysis["thumbnail"], model_id),
+            analysis["thumb_mode"], analysis["thumb_quality"],
         )
 
         # Apply tags from folder metadata
@@ -1006,6 +1315,104 @@ class Scanner:
         logger.debug("Indexed new model id=%d  %s", model_id, file_path_str)
         return "new"
 
+    async def _refresh_if_changed(
+        self,
+        db: aiosqlite.Connection,
+        rec: dict,
+        file_path: str,
+        loop: asyncio.AbstractEventLoop,
+    ) -> str:
+        """Re-read a known file if its size or modification time moved on.
+
+        Models indexed before modification times were recorded have none; for
+        those a matching size is taken as unchanged and the time is stored.
+        """
+        try:
+            st = os.stat(file_path)
+        except OSError:
+            return "skipped"
+
+        same_size = rec["file_size"] == st.st_size
+        if same_size and rec["file_mtime"] == st.st_mtime:
+            return "skipped"
+        if same_size and rec["file_mtime"] is None:
+            await db.execute(
+                "UPDATE models SET file_mtime = ? WHERE id = ?",
+                (st.st_mtime, rec["id"]),
+            )
+            await db.commit()
+            return "skipped"
+
+        updated = await self._refresh_model(db, rec, file_path, loop, st.st_mtime)
+        await db.commit()
+        return "updated" if updated else "skipped"
+
+    async def relocate_model(
+        self,
+        db: aiosqlite.Connection,
+        model_id: int,
+        old_path: str,
+        new_path: str,
+        old_root: str | None,
+        new_root: str | None,
+        library_id: int | None = None,
+    ) -> None:
+        """Point a model at the place its file was moved to.
+
+        The display name follows the file name only while it still is the file
+        name; one the user typed is kept. Categories that came from the old
+        folders are swapped for the new ones, and categories the user added
+        stay. The caller commits.
+        """
+        cursor = await db.execute("SELECT name FROM models WHERE id = ?", (model_id,))
+        row = await cursor.fetchone()
+        name = row["name"] if row is not None else None
+        if not name or name == Path(old_path).stem:
+            name = Path(new_path).stem
+
+        await db.execute(
+            "UPDATE models SET file_path = ?, name = ?, "
+            "library_id = COALESCE(?, library_id), status = 'active', "
+            "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (new_path, name, library_id, model_id),
+        )
+        if old_root:
+            await self._remove_path_categories(db, Path(old_path), model_id, Path(old_root))
+        if new_root:
+            await self._create_categories_from_path(
+                db, Path(new_path), model_id, Path(new_root)
+            )
+        await update_fts_for_model(db, model_id)
+
+    @staticmethod
+    async def _remove_path_categories(
+        db: aiosqlite.Connection, file_path: Path, model_id: int, scan_root: Path
+    ) -> None:
+        """Unlink the categories a model got from its folder path."""
+        try:
+            parts = file_path.parent.relative_to(scan_root).parts
+        except ValueError:
+            # The library itself moved, so which links came from the folders is
+            # no longer known. Replacing them all is the lesser evil.
+            await db.execute(
+                "DELETE FROM model_categories WHERE model_id = ?", (model_id,)
+            )
+            return
+        parent_id: int | None = None
+        for part in parts:
+            cursor = await db.execute(
+                "SELECT id FROM categories WHERE name = ? AND parent_id IS ?",
+                (part, parent_id),
+            )
+            row = await cursor.fetchone()
+            if row is None:
+                return
+            parent_id = row["id"]
+            await db.execute(
+                "DELETE FROM model_categories WHERE model_id = ? AND category_id = ?",
+                (model_id, parent_id),
+            )
+
     # ------------------------------------------------------------------
     # Zip entry processing
     # ------------------------------------------------------------------
@@ -1016,11 +1423,12 @@ class Scanner:
         zip_path: Path,
         entry_name: str,
         loop: asyncio.AbstractEventLoop,
-        library_id: int,
+        library_id: int | None,
         scan_root: Path,
         zip_meta: dict | None = None,
         error_collection_cache: dict[str, int] | None = None,
         auto_tag: bool = False,
+        refresh: bool = False,
     ) -> bool | str:
         """Process a single model entry inside a zip archive.
 
@@ -1030,20 +1438,38 @@ class Scanner:
         Args:
             zip_meta: Pre-extracted zip metadata (title, source_url, tags,
                 description) from ``extract_zip_metadata()``.
+            refresh: Compare a known entry's bytes with what was recorded and
+                re-read it if they differ. Set when the archive changed.
 
         Returns:
-            True if the entry was newly inserted, False if skipped.
+            True if the entry was newly inserted, ``"updated"`` if it was
+            re-read, ``"error"`` if it is too large, False if skipped.
         """
         zip_path_str = str(zip_path)
         synthetic_path = zip_handler.make_zip_file_path(zip_path_str, entry_name)
 
-        # Skip if already indexed
         cursor = await db.execute(
-            "SELECT id FROM models WHERE file_path = ?", (synthetic_path,)
+            "SELECT id, status, file_size, file_hash, file_format "
+            "FROM models WHERE file_path = ?",
+            (synthetic_path,),
         )
-        if await cursor.fetchone() is not None:
-            logger.debug("Skipping already-indexed zip entry: %s", synthetic_path)
-            return False
+        existing = await cursor.fetchone()
+        if existing is not None:
+            rec = dict(existing)
+            if rec["status"] == "missing":
+                await self._reactivate(db, rec["id"])
+                await db.commit()
+            if not refresh:
+                logger.debug("Skipping already-indexed zip entry: %s", synthetic_path)
+                return False
+            tmp = await loop.run_in_executor(
+                None, zip_handler.extract_entry_to_temp, zip_path_str, entry_name
+            )
+            try:
+                updated = await self._refresh_model(db, rec, str(tmp), loop)
+                return "updated" if updated else False
+            finally:
+                tmp.unlink(missing_ok=True)
 
         logger.info("Processing new zip entry: %s::%s", zip_path_str, entry_name)
 
@@ -1110,56 +1536,18 @@ class Scanner:
                 source_url = zip_meta.get("source_url")
                 license_val = zip_meta.get("license")
 
-            # Worker jobs first, then one short write (see _process_file).
-            thumb_mode = await get_setting("thumbnail_mode", "solid")
-            thumb_quality = await get_setting("thumbnail_quality", "fast")
-            skip_thumbnail = False
-            extracted_thumb: str | None = None
-            token = _temp_thumb_token()
-
-            try:
-                if file_format.upper() == "3MF":
-                    extracted_thumb = await loop.run_in_executor(
-                        get_pool(),
-                        thumbnail.extract_3mf_thumbnail,
-                        tmp_path_str,
-                        self.thumbnail_path,
-                        token,
-                    )
-                    tick_job()
-                    if extracted_thumb is not None:
-                        skip_thumbnail = True
-
-                # Single trimesh.load() for both metadata extraction + thumbnail
-                result: dict = await loop.run_in_executor(
-                    get_pool(),
-                    processor.process_and_thumbnail,
-                    tmp_path_str,
-                    self.thumbnail_path,
-                    token,
-                    thumb_mode,
-                    thumb_quality,
-                    skip_thumbnail,
-                )
-                tick_job()
-                maybe_recycle()
-            except BaseException:
-                self._discard_temp_thumbnail(token)
-                raise
-
-            metadata = result["metadata"]
-            thumb_filename = result["thumbnail_filename"]
-            # If we extracted a 3MF thumbnail, prefer that
-            if skip_thumbnail and extracted_thumb is not None:
-                thumb_filename = extracted_thumb
+            # Worker jobs first, then one short write (see _analyse).
+            analysis = await self._analyse(loop, tmp_path_str, file_format)
+            metadata = analysis["metadata"]
+            plate_info = analysis["plate_info"]
 
             # The watcher may have indexed the same entry while the worker ran.
             cursor = await db.execute(
                 "SELECT id FROM models WHERE file_path = ?", (synthetic_path,)
             )
             if await cursor.fetchone() is not None:
-                self._discard_temp_thumbnail(token)
-                return "skipped"
+                self._discard_temp_thumbnail(analysis["token"])
+                return False
 
             cursor = await db.execute(
                 """
@@ -1167,8 +1555,9 @@ class Scanner:
                     name, description, file_path, file_format, file_size,
                     file_hash, library_id, zip_path, zip_entry, source_url, license,
                     vertex_count, face_count,
-                    dimensions_x, dimensions_y, dimensions_z
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    dimensions_x, dimensions_y, dimensions_z,
+                    plate_count, plate_meta
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     name,
@@ -1187,12 +1576,14 @@ class Scanner:
                     metadata.get("dimensions_x"),
                     metadata.get("dimensions_y"),
                     metadata.get("dimensions_z"),
+                    plate_info["plate_count"] if plate_info else None,
+                    json.dumps(plate_info["plates"]) if plate_info else None,
                 ),
             )
             model_id = cursor.lastrowid
             await self._store_thumbnail(
-                db, model_id, self._adopt_thumbnail(thumb_filename, model_id),
-                thumb_mode, thumb_quality,
+                db, model_id, self._adopt_thumbnail(analysis["thumbnail"], model_id),
+                analysis["thumb_mode"], analysis["thumb_quality"],
             )
 
             # Tag as zip-sourced model
@@ -1260,7 +1651,7 @@ class Scanner:
         if cache_key in error_collection_cache:
             return error_collection_cache[cache_key]
 
-        name = "Failed to Process"
+        name = ERROR_COLLECTION_NAME
         cursor = await db.execute(
             "SELECT id FROM collections WHERE name = ?", (name,)
         )
@@ -1347,7 +1738,7 @@ class Scanner:
         db: aiosqlite.Connection,
         file_path: str,
         error_reason: str,
-        library_id: int,
+        library_id: int | None,
         file_size: int | None = None,
         file_format: str | None = None,
         zip_path: str | None = None,

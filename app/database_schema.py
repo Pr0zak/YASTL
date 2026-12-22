@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS models (
     thumbnail_quality TEXT,
     thumbnail_generated_at TIMESTAMP,
     file_hash TEXT,
+    file_mtime REAL DEFAULT NULL,
     status TEXT NOT NULL DEFAULT 'active',
     library_id INTEGER REFERENCES libraries(id) ON DELETE SET NULL,
     zip_path TEXT,
