@@ -149,7 +149,6 @@ const allCategories = ref([]);
 const sidebarOpen = ref(window.innerWidth > 768);
 
 // Category expansion state (by category id)
-const expandedCategories = reactive({});
 
 const scanStatus = reactive({
     scanning: false,
@@ -268,7 +267,7 @@ const {
     openAddToCollection,
     addModelToCollection: _addModelToCollection,
     removeModelFromCollection: _removeModelFromCollection,
-    openSmartCollectionModal, saveSmartCollection,
+    openSmartCollectionModal, saveSmartCollection: _saveSmartCollection,
 } = collectionsComposable;
 
 // Registered before useLibraryQuery on purpose: it and the query's
@@ -373,7 +372,8 @@ const {
 } = useModelDetail({
     models, pagination, updateModelInList, enrichWithSmartCollections,
     getDisplayModels: () => displayModels.value,
-    fetchTags, refreshFilaments, syncUrl,
+    loadNextPage: () => loadMore(),
+    fetchTags, syncUrl,
     isSettingsOpen: () => showSettings.value,
     showToast, showConfirm,
     activePlate, bedVisible, viewerLoading, viewerFailed,
@@ -381,8 +381,18 @@ const {
 });
 
 // Wrap collection functions that need extra context
-function deleteCollection(id) {
-    _deleteCollection(id, filters);
+async function deleteCollection(id) {
+    const wasOpen = filters.collection === id;
+    await _deleteCollection(id, filters);
+    if (wasOpen && filters.collection !== id) fetchModels();
+}
+
+async function saveSmartCollection() {
+    const id = editingSmartCollection.value?.id;
+    await _saveSmartCollection();
+    // New rules change what the open collection contains. The dialog stays
+    // open when the save failed.
+    if (id && filters.collection === id && !showSmartCollectionModal.value) fetchModels();
 }
 
 async function refreshSelectedModel(modelId) {
@@ -432,6 +442,7 @@ function refreshImportData() {
     fetchModels();
     fetchTags();
     fetchCategories();
+    loadFormatCounts();
 }
 
 const importComposable = useImport(
@@ -659,6 +670,9 @@ async function fetchScanStatus() {
             fetchModels();
             fetchTags();
             fetchCategories();
+            fetchCollections();
+            fetchLibraries();
+            loadFormatCounts();
             showToast('Library scan complete');
         }
     } catch (err) {
@@ -872,7 +886,14 @@ async function cancelScan() {
 function updateModelInList(updated) {
     const idx = models.value.findIndex((m) => m.id === updated.id);
     if (idx !== -1) {
-        models.value[idx] = { ...updated };
+        // Merge: is_duplicate and collection_colors come only with list pages.
+        // Smart collections are matched again for display, so they are not kept.
+        const merged = { ...models.value[idx], ...updated };
+        if (updated.collections) {
+            merged.collections = updated.collections.filter((c) => !c.is_smart);
+            merged.collection_colors = merged.collections.map((c) => c.color).filter(Boolean);
+        }
+        models.value[idx] = merged;
     }
 }
 
@@ -880,10 +901,6 @@ function closeSidebarIfMobile() {
     if (window.innerWidth <= 768) {
         sidebarOpen.value = false;
     }
-}
-
-function toggleCategory(catId) {
-    expandedCategories[catId] = !expandedCategories[catId];
 }
 
 function updateBedConfig(key, value) {
@@ -949,13 +966,15 @@ async function saveCurrentSearch() {
 }
 
 function applySavedSearch(search) {
+    closeSidebarIfMobile();
     searchQuery.value = search.query || '';
     const f = search.filters || {};
     filters.format = f.format || '';
-    filters.tags = f.tags || [];
+    // Copies: the filter controls change these arrays in place.
+    filters.tags = [...(f.tags || [])];
     filters.tagMatch = f.tagMatch || 'and';
-    filters.categories = f.categories || [];
-    filters.categoryIds = f.categoryIds || [];
+    filters.categories = [...(f.categories || [])];
+    filters.categoryIds = [...(f.categoryIds || [])];
     filters.favoritesOnly = f.favoritesOnly || false;
     filters.duplicatesOnly = f.duplicatesOnly || false;
     filters.library_id = f.library_id ?? null;
@@ -1166,16 +1185,28 @@ function applyUrlState() {
     return p;
 }
 
-async function onPopState() {
-    const p = applyUrlState();
-    pagination.offset = 0;
-    await fetchModels();
-    const modelId = p.get('model') ? parseInt(p.get('model')) : null;
+/** The library view a query string describes, without the open model. */
+function viewKey(params) {
+    const p = new URLSearchParams(params);
+    p.delete('model');
+    p.sort();
+    return p.toString();
+}
+
+function onPopState() {
+    const target = new URLSearchParams(location.search);
+    // Back from a model leaves the loaded list and its scroll position alone.
+    const viewChanged = viewKey(stateToParams()) !== viewKey(target);
+    if (viewChanged) applyUrlState();
+    // Open or close the model in the same tick, before the filters watcher
+    // compares the state with the URL and would push a new history entry.
+    const modelId = target.get('model') ? parseInt(target.get('model')) : null;
     if (modelId && selectedModel.value?.id !== modelId) {
-        await viewModel({ id: modelId });
+        viewModel(models.value.find((m) => m.id === modelId) || { id: modelId });
     } else if (!modelId && showDetail.value) {
         closeDetail();
     }
+    if (viewChanged) fetchModels();
 }
 
 // One history entry per user action that changes the view; syncUrl
@@ -1187,13 +1218,20 @@ onMounted(() => {
     fetchSettings();
     fetchLibraries();
     loadFormatCounts();
-    fetchModels();
+    const collectionsLoaded = fetchCollections();
+    if (filters.collection) {
+        // "Failed to Process" is recognised by name, so the list request
+        // for an open collection waits for the names.
+        loading.value = true;
+        collectionsLoaded.then(() => fetchModels());
+    } else {
+        fetchModels();
+    }
     fetchTags();
     fetchCategories();
     fetchScanStatus();
     fetchJobs();
     fetchSystemStatus();
-    fetchCollections();
     fetchFavoritesCount();
     fetchSavedSearches();
     fetchImportCredentials();
@@ -1224,9 +1262,7 @@ function createCollectionFromCurrentView() {
     r.library_id = filters.library_id || null;
     r.favoritesOnly = filters.favoritesOnly || false;
     r.duplicatesOnly = filters.duplicatesOnly || false;
-    smartCollectionForm.name = searchQuery.value.trim()
-        ? `"${searchQuery.value.trim()}"`
-        : 'Filtered view';
+    smartCollectionForm.name = 'Filtered view';
 }
 
 function updateSmartRuleName(val) { smartCollectionForm.name = val; }
@@ -1531,6 +1567,7 @@ function editSmartCollection(col) {
         :viewerDecimated="viewerDecimated"
         :navIndex="detailNavPosition.index"
         :navTotal="detailNavPosition.total"
+        :navHasMore="hasMore"
         :viewerClipping="viewerClipping"
         :viewerClipPos="viewerClipPos"
         :viewerOrtho="viewerOrtho"

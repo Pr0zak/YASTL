@@ -199,52 +199,6 @@ export async function apiDeleteFilament(id) {
 }
 
 /* ==================================================================
-   Print queue
-   ================================================================== */
-
-export async function apiGetQueue() {
-    const res = await fetch('/api/queue');
-    const json = await res.json();
-    return { ok: res.ok, data: json };
-}
-
-export async function apiAddToQueue(modelId) {
-    const res = await fetch('/api/queue', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model_id: modelId }),
-    });
-    const json = await res.json();
-    return { ok: res.ok, data: json };
-}
-
-export async function apiUpdateQueueItem(id, payload) {
-    const res = await fetch(`/api/queue/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-    });
-    const json = await res.json();
-    return { ok: res.ok, data: json };
-}
-
-export async function apiDeleteQueueItem(id) {
-    const res = await fetch(`/api/queue/${id}`, { method: 'DELETE' });
-    const json = await res.json();
-    return { ok: res.ok, data: json };
-}
-
-export async function apiReorderQueue(ids) {
-    const res = await fetch('/api/queue/reorder', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids }),
-    });
-    const json = await res.json();
-    return { ok: res.ok, data: json };
-}
-
-/* ==================================================================
    Scan
    ================================================================== */
 
@@ -699,35 +653,6 @@ export async function apiToggleCollectionPin(id) {
     const res = await fetch(`/api/collections/${id}/pin`, { method: 'POST' });
     if (!res.ok) throw new Error('Failed to pin collection');
     return res.json();
-}
-
-export async function apiLogPrint(id, details = null) {
-    const opts = { method: 'POST' };
-    if (details && Object.keys(details).length) {
-        opts.headers = { 'Content-Type': 'application/json' };
-        opts.body = JSON.stringify(details);
-    }
-    const res = await fetch(`/api/models/${id}/print`, opts);
-    if (!res.ok) throw new Error('Failed to log print');
-    return res.json();
-}
-
-export async function apiUndoPrint(id) {
-    const res = await fetch(`/api/models/${id}/print`, { method: 'DELETE' });
-    if (!res.ok) throw new Error('Failed to undo print');
-    return res.json();
-}
-
-export async function apiListPrints(modelId) {
-    const res = await fetch(`/api/prints?model_id=${modelId}`);
-    const json = await res.json();
-    return { ok: res.ok, data: json };
-}
-
-export async function apiDeletePrint(printId) {
-    const res = await fetch(`/api/prints/${printId}`, { method: 'DELETE' });
-    const json = await res.json();
-    return { ok: res.ok, data: json };
 }
 
 export async function apiGetPrintInventory() {

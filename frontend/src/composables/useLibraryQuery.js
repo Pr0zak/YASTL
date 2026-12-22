@@ -324,6 +324,7 @@ export function useLibraryQuery({
     }
 
     function clearFilters() {
+        closeSidebarIfMobile();
         filters.format = '';
         filters.library_id = null;
         filters.categoryIds = [];
@@ -334,7 +335,8 @@ export function useLibraryQuery({
         filters.duplicatesOnly = false;
         filters.collection = null;
         filters.zipPath = null;
-        filters.sortBy = 'updated_at';
+        // The search text stays, so its results go back to relevance.
+        filters.sortBy = searchQuery.value.trim() ? 'relevance' : 'updated_at';
         filters.sortOrder = 'desc';
         pagination.offset = 0;
         refreshCurrentView();
@@ -423,14 +425,14 @@ export function useLibraryQuery({
         }
     }
 
-    function loadMore() {
+    async function loadMore() {
         if (loading.value || !hasMore.value) return;
         loadMoreFailed.value = false;
         pagination.offset += pagination.limit;
         if (searchQuery.value.trim()) {
-            searchModels(true);
+            await searchModels(true);
         } else {
-            fetchModels(true);
+            await fetchModels(true);
         }
     }
 

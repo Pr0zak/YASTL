@@ -7,7 +7,7 @@ import { ref, reactive } from 'vue';
 import { ICONS } from '../icons.js';
 import AppDialog from './AppDialog.vue';
 
-const props = defineProps({
+defineProps({
     showFilament: { type: Boolean, default: false },
     filaments: { type: Array, default: () => [] },
     saving: { type: Boolean, default: false },

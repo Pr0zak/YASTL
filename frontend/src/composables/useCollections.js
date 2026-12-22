@@ -14,7 +14,7 @@ import {
     apiRemoveFromCollection,
 } from '../api.js';
 
-import { ref, reactive, computed } from 'vue';
+import { ref, reactive } from 'vue';
 
 /**
  * @param {Function} showToast - Toast notification function
@@ -126,6 +126,8 @@ export function useCollections(showToast, showConfirm) {
     }
 
     async function saveCollectionName(col) {
+        // Enter and Escape remove the input, which fires blur and lands here again.
+        if (editingCollectionId.value !== col.id) return;
         const newName = editCollectionName.value.trim();
         editingCollectionId.value = null;
         if (!newName || newName === col.name) return;
@@ -179,10 +181,10 @@ export function useCollections(showToast, showConfirm) {
                 ? JSON.parse(existing.rules || '{}')
                 : (existing.rules || {});
             smartCollectionForm.rules.format = rules.format || '';
-            smartCollectionForm.rules.tags = rules.tags || [];
+            smartCollectionForm.rules.tags = [...(rules.tags || [])];
             smartCollectionForm.rules.tagMatch = rules.tagMatch || 'and';
-            smartCollectionForm.rules.categories = rules.categories || [];
-            smartCollectionForm.rules.category_ids = rules.category_ids || [];
+            smartCollectionForm.rules.categories = [...(rules.categories || [])];
+            smartCollectionForm.rules.category_ids = [...(rules.category_ids || [])];
             smartCollectionForm.rules.library_id = rules.library_id || null;
             smartCollectionForm.rules.favoritesOnly = rules.favoritesOnly || false;
             smartCollectionForm.rules.duplicatesOnly = rules.duplicatesOnly || false;

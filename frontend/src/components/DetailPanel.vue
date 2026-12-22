@@ -32,6 +32,7 @@ const props = defineProps({
     viewerDecimated: { type: Boolean, default: false },
     navIndex: { type: Number, default: -1 },
     navTotal: { type: Number, default: 0 },
+    navHasMore: { type: Boolean, default: false },
     viewerClipping: { type: Boolean, default: false },
     viewerClipPos: { type: Number, default: 0.55 },
     viewerOrtho: { type: Boolean, default: false },
@@ -418,13 +419,13 @@ onBeforeUnmount(() => {
                     <span v-html="selectedModel.is_favorite ? ICONS.heartFilled : ICONS.heart"></span>
                 </button>
 
-                <div class="detail-nav" v-if="navTotal > 1">
+                <div class="detail-nav" v-if="navTotal > 1 || navHasMore">
                     <button class="btn-icon" :disabled="navIndex <= 0"
                             @click="emit('navigate', -1)" :title="'Previous model (←) · ' + (navIndex + 1) + ' of ' + navTotal"
                             aria-label="Previous model">
                         <span v-html="ICONS.back" class="nav-glyph"></span>
                     </button>
-                    <button class="btn-icon" :disabled="navIndex >= navTotal - 1"
+                    <button class="btn-icon" :disabled="navIndex >= navTotal - 1 && !navHasMore"
                             @click="emit('navigate', 1)" :title="'Next model (→) · ' + (navIndex + 1) + ' of ' + navTotal"
                             aria-label="Next model">
                         <span v-html="ICONS.back" class="nav-glyph nav-glyph-next"></span>

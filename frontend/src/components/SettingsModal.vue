@@ -4,6 +4,7 @@
  */
 import { computed, ref, watch, onBeforeUnmount } from 'vue';
 import { ICONS } from '../icons.js';
+import { parseTimestamp } from '../search.js';
 import { BED_PRESETS } from '../composables/useSettings.js';
 
 const showAdvanced = ref(true);
@@ -173,7 +174,7 @@ watch(() => props.showSettings, (open) => {
 
 function timeAgo(dateStr) {
     if (!dateStr) return 'Never scanned';
-    const seconds = Math.floor((Date.now() - new Date(dateStr).getTime()) / 1000);
+    const seconds = Math.floor((Date.now() - parseTimestamp(dateStr).getTime()) / 1000);
     if (seconds < 60) return 'Just now';
     if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
     if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;

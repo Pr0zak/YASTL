@@ -167,6 +167,16 @@ export function useImport(showToast, refreshData, libraries, collections, fetchC
                     importRunning.value = false;
                     importDone.value = true;
                     refreshData();
+                    // With the dialog closed nothing else shows the outcome.
+                    if (!showImportModal.value) {
+                        const failed = importProgress.results.filter((r) => r.status !== 'ok').length;
+                        const done = importProgress.results.length - failed;
+                        showToast(
+                            failed ? `Import finished: ${done} imported, ${failed} failed`
+                                : `Import finished: ${done} imported`,
+                            failed ? 'error' : 'success',
+                        );
+                    }
                 }
             } catch (e) {
                 console.error('importPoll error:', e);

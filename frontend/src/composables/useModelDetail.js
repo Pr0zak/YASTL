@@ -3,12 +3,11 @@
  * opening and closing it (with the viewSeq token that keeps a late response
  * for a model the user already left off the panel), the inline edit fields,
  * tabs, tags and tag suggestions, related models and tags, docs, variants,
- * print history and 3MF plates, the edit/rename/thumbnail/delete actions,
+ * 3MF plates, the edit/rename/thumbnail/delete actions,
  * and next/previous navigation through the result list.
  *
  * Moved out of App.vue unchanged; App passes in what it owns (the library
- * list it keeps in step, URL sync, smart-collection enrichment, tag and
- * filament refreshes, the settings page, dialogs) and the parts of the
+ * list it keeps in step, URL sync, smart-collection enrichment, tag refreshes, the settings page, dialogs) and the parts of the
  * viewer controller the panel drives.
  *
  * @param {object} deps
@@ -17,8 +16,8 @@
  * @param {Function} deps.updateModelInList
  * @param {Function} deps.enrichWithSmartCollections
  * @param {() => Array} deps.getDisplayModels      the list arrow keys page through
+ * @param {() => Promise} deps.loadNextPage        appends the next page of that list
  * @param {Function} deps.fetchTags
- * @param {Function} deps.refreshFilaments
  * @param {Function} deps.syncUrl
  * @param {() => boolean} deps.isSettingsOpen
  * @param {Function} deps.showToast
@@ -43,10 +42,6 @@ import {
     apiSuggestTags,
     apiRegenerateThumbnail,
     apiGetRelatedModels,
-    apiLogPrint,
-    apiUndoPrint,
-    apiListPrints,
-    apiDeletePrint,
     apiGetRelatedTags,
     apiGetModelDocs,
     apiClearAutoTags,
@@ -58,7 +53,7 @@ import {
 
 export function useModelDetail({
     models, pagination, updateModelInList, enrichWithSmartCollections,
-    getDisplayModels, fetchTags, refreshFilaments, syncUrl, isSettingsOpen,
+    getDisplayModels, loadNextPage, fetchTags, syncUrl, isSettingsOpen,
     showToast, showConfirm,
     activePlate, bedVisible, viewerLoading, viewerFailed,
     disposeViewer, loadViewerForModel,
@@ -163,7 +158,6 @@ export function useModelDetail({
         variantPickerOpen.value = false;
         variantQuery.value = '';
         variantCandidates.value = [];
-        printHistory.value = [];
         modelPlates.value = [];
         activePlate.value = null;
         detailTab.value = 'overview';
@@ -171,7 +165,6 @@ export function useModelDetail({
         showDetail.value = true;
         document.body.classList.add('modal-open');
         syncUrl(true);
-        // Print history is no longer shown in the panel, so it is not fetched.
         loadModelPlates(model);
 
         // Fetch full model data — await if we're missing file_format (e.g. related model click),
@@ -195,6 +188,8 @@ export function useModelDetail({
 
         if (needsAwait) await modelPromise;
         if (seq !== viewSeq) return;
+        // Opened by id alone: whether it has plates is only known now.
+        if (needsAwait) loadModelPlates(selectedModel.value);
 
         // Fetch related models in background
         apiGetRelatedModels(selectedModel.value.id).then(data => {
@@ -296,6 +291,7 @@ export function useModelDetail({
         isEditingName.value = false;
         isEditingDesc.value = false;
         isEditingSourceUrl.value = false;
+        isEditingLicense.value = false;
         viewerLoading.value = false;
         if (!isSettingsOpen()) {
             document.body.classList.remove('modal-open');
@@ -309,7 +305,7 @@ export function useModelDetail({
             const id = selectedModel.value.id;
             const updated = await apiAddTagsToModel(id, [tag]);
             if (isOpenModel(id)) {
-                selectedModel.value = updated;
+                selectedModel.value = enrichWithSmartCollections(updated);
                 newTagInput.value = '';
             }
             updateModelInList(updated);
@@ -326,7 +322,7 @@ export function useModelDetail({
         const id = selectedModel.value.id;
         try {
             const data = await apiClearAutoTags(id);
-            if (isOpenModel(id)) selectedModel.value = data.model;
+            if (isOpenModel(id)) selectedModel.value = enrichWithSmartCollections(data.model);
             updateModelInList(data.model);
             fetchTags();
             showToast(`Removed ${data.removed} auto tag${data.removed === 1 ? '' : 's'}`, 'success');
@@ -342,7 +338,7 @@ export function useModelDetail({
         aiTagging.value = true;
         try {
             const data = await apiAiTagModel(id);
-            if (isOpenModel(id)) selectedModel.value = data.model;
+            if (isOpenModel(id)) selectedModel.value = enrichWithSmartCollections(data.model);
             updateModelInList(data.model);
             fetchTags();
             const n = data.result?.tags_added || 0;
@@ -380,7 +376,7 @@ export function useModelDetail({
         try {
             const updated = await apiUpdateModel(modelId, data);
             if (isOpenModel(modelId)) {
-                selectedModel.value = updated;
+                selectedModel.value = enrichWithSmartCollections(updated);
                 editName.value = updated.name || '';
                 editDesc.value = updated.description || '';
                 editSourceUrl.value = updated.source_url || '';
@@ -390,6 +386,7 @@ export function useModelDetail({
             showToast('Model updated');
         } catch (err) {
             showToast(err.message || 'Failed to update model', 'error');
+            return; // the field stays open with what was typed
         }
         // The edit flags are the panel's; another model's edit may be open now.
         if (!isOpenModel(modelId)) return;
@@ -412,7 +409,7 @@ export function useModelDetail({
         })) return;
         try {
             const updated = await apiRenameModelFile(model.id);
-            if (isOpenModel(model.id)) selectedModel.value = updated;
+            if (isOpenModel(model.id)) selectedModel.value = enrichWithSmartCollections(updated);
             updateModelInList(updated);
             showToast('File renamed');
         } catch (e) {
@@ -428,7 +425,7 @@ export function useModelDetail({
             await apiRegenerateThumbnail(model.id);
             // Refresh model data to get new thumbnail info
             const updated = await apiGetModel(model.id);
-            if (isOpenModel(model.id)) selectedModel.value = updated;
+            if (isOpenModel(model.id)) selectedModel.value = enrichWithSmartCollections(updated);
             updateModelInList(updated);
             showToast('Thumbnail regenerated');
         } catch (e) {
@@ -471,8 +468,11 @@ export function useModelDetail({
         }
     }
 
+    // Escape closes a field by removing its input, and the browser then fires
+    // blur on it. Each save checks its flag so that blur does not save the
+    // text the user just cancelled.
     function saveName() {
-        if (!selectedModel.value) return;
+        if (!selectedModel.value || !isEditingName.value) return;
         const val = editName.value.trim();
         if (val && val !== selectedModel.value.name) {
             updateModel(selectedModel.value.id, { name: val });
@@ -482,9 +482,9 @@ export function useModelDetail({
     }
 
     function saveDesc() {
-        if (!selectedModel.value) return;
+        if (!selectedModel.value || !isEditingDesc.value) return;
         const val = editDesc.value;
-        if (val !== selectedModel.value.description) {
+        if (val !== (selectedModel.value.description || '')) {
             updateModel(selectedModel.value.id, { description: val });
         } else {
             isEditingDesc.value = false;
@@ -502,7 +502,7 @@ export function useModelDetail({
     }
 
     function saveSourceUrl() {
-        if (!selectedModel.value) return;
+        if (!selectedModel.value || !isEditingSourceUrl.value) return;
         const val = editSourceUrl.value.trim();
         // Allow clearing (empty string → null) or setting a URL
         if (val !== (selectedModel.value.source_url || '')) {
@@ -518,7 +518,7 @@ export function useModelDetail({
     }
 
     function saveLicense() {
-        if (!selectedModel.value) return;
+        if (!selectedModel.value || !isEditingLicense.value) return;
         const val = editLicense.value.trim();
         if (val !== (selectedModel.value.license || '')) {
             updateModel(selectedModel.value.id, { license: val || null });
@@ -533,12 +533,19 @@ export function useModelDetail({
     }
 
     // Open the next/prev model in the current result list from the detail panel.
-    function navigateModel(dir) {
+    // Past the last loaded model it loads the next page first.
+    async function navigateModel(dir) {
         const list = getDisplayModels();
         if (!selectedModel.value || !list.length) return;
-        const idx = list.findIndex((m) => m.id === selectedModel.value.id);
+        const id = selectedModel.value.id;
+        const idx = list.findIndex((m) => m.id === id);
         if (idx === -1) return;
-        const target = list[idx + dir];
+        let target = list[idx + dir];
+        if (!target && dir > 0) {
+            await loadNextPage();
+            if (!isOpenModel(id)) return;
+            target = getDisplayModels()[idx + dir];
+        }
         if (target) viewModel(target);
     }
 
@@ -548,22 +555,6 @@ export function useModelDetail({
         return { index: list.findIndex((m) => m.id === selectedModel.value.id), total: list.length };
     });
 
-    async function applyPrintResult(data, modelId = selectedModel.value?.id) {
-        if (modelId == null) return;
-        // The panel's copy only while that model is still open; the grid card
-        // by id either way.
-        if (isOpenModel(modelId)) {
-            selectedModel.value.print_count = data.print_count;
-            selectedModel.value.last_printed_at = data.last_printed_at;
-        }
-        const gridModel = models.value.find((m) => m.id === modelId);
-        if (gridModel) {
-            gridModel.print_count = data.print_count;
-            gridModel.last_printed_at = data.last_printed_at;
-        }
-    }
-
-    const printHistory = ref([]);
     const modelPlates = ref([]);
 
     async function loadModelPlates(model) {
@@ -574,57 +565,6 @@ export function useModelDetail({
             if (!isOpenModel(model.id)) return;
             modelPlates.value = data.plates || [];
         }
-    }
-
-    // Per-plate viewer: null = the whole project, else a plate index.
-    async function loadPrintHistory(modelId) {
-        if (!modelId) { printHistory.value = []; return; }
-        const { ok, data } = await apiListPrints(modelId);
-        if (!isOpenModel(modelId)) return;
-        printHistory.value = ok ? (data.prints || []) : [];
-    }
-
-    async function logPrint(details = null) {
-        if (!selectedModel.value) return;
-        const id = selectedModel.value.id;
-        try {
-            applyPrintResult(await apiLogPrint(id, details), id);
-            await loadPrintHistory(id);
-            if (details && details.filament_id) await refreshFilaments();
-            showToast('Marked as printed', 'success');
-        } catch {
-            showToast('Failed to log print', 'error');
-        }
-    }
-
-    async function undoPrint() {
-        if (!selectedModel.value) return;
-        const id = selectedModel.value.id;
-        try {
-            applyPrintResult(await apiUndoPrint(id), id);
-            await loadPrintHistory(id);
-            await refreshFilaments();
-        } catch {
-            showToast('Failed to undo print', 'error');
-        }
-    }
-
-    async function deletePrintEntry(printId) {
-        if (!selectedModel.value) return;
-        const id = selectedModel.value.id;
-        const { ok } = await apiDeletePrint(printId);
-        if (!ok) { showToast('Failed to delete print', 'error'); return; }
-        try {
-            const fresh = await apiGetModel(id);
-            if (fresh) {
-                applyPrintResult({
-                    print_count: fresh.print_count,
-                    last_printed_at: fresh.last_printed_at,
-                }, id);
-            }
-        } catch { /* ignore refetch failure */ }
-        await loadPrintHistory(id);
-        await refreshFilaments();
     }
 
     return {
@@ -680,13 +620,7 @@ export function useModelDetail({
         startEditLicense,
         navigateModel,
         detailNavPosition,
-        applyPrintResult,
-        printHistory,
         modelPlates,
         loadModelPlates,
-        loadPrintHistory,
-        logPrint,
-        undoPrint,
-        deletePrintEntry,
     };
 }
