@@ -136,6 +136,16 @@ async def init_db(db_path: str | Path | None = None) -> None:
             except Exception:
                 pass  # Column already exists or table just created with it
 
+        # Modification time of the source file when it was last read, so a
+        # scan can tell that a known file has been replaced.
+        if "file_mtime" not in columns:
+            try:
+                await db.execute(
+                    "ALTER TABLE models ADD COLUMN file_mtime REAL DEFAULT NULL"
+                )
+            except Exception:
+                pass
+
         # Add source column to model_tags (tag provenance: auto vs manual)
         cursor = await db.execute("PRAGMA table_info(model_tags)")
         mt_cols = [row["name"] for row in await cursor.fetchall()]

@@ -68,6 +68,11 @@ const SORTS = computed(() => (props.searching
 
 const DENSITY_LABEL = { comfortable: 'Comfortable', compact: 'Compact', minimal: 'Pictures only' };
 
+// Collection rules cannot hold a search text, another collection or a zip, so
+// a collection saved from such a view would contain other models than it shows.
+const canSaveAsCollection = computed(() => props.hasActiveFilters && !props.searchQuery.trim()
+    && !props.filters.collection && !props.filters.zipPath);
+
 /* ---- Facets ---- */
 const picker = ref(null);
 
@@ -240,7 +245,7 @@ const sortDirLabel = computed(() => (props.filters.sortOrder === 'asc' ? 'ascend
 
             <template v-if="hasActiveFilters || searchQuery.trim()">
                 <button type="button" class="fchip-link" @click="emit('saveSearch')">Save search</button>
-                <button v-if="hasActiveFilters" type="button" class="fchip-link" @click="emit('saveAsCollection')">Save as collection</button>
+                <button v-if="canSaveAsCollection" type="button" class="fchip-link" @click="emit('saveAsCollection')">Save as collection</button>
                 <button v-if="hasActiveFilters" type="button" class="fchip-link" @click="emit('clearFilters')">Clear all</button>
             </template>
         </div>

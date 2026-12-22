@@ -19,7 +19,7 @@ def is_zip_file(path: str) -> bool:
     return zipfile.is_zipfile(path)
 
 
-def list_models_in_zip(
+def read_model_entries(
     zip_path: str,
     supported_extensions: set[str],
 ) -> list[str]:
@@ -28,36 +28,38 @@ def list_models_in_zip(
     Skips directories, ``__MACOSX/`` resource-fork entries, and hidden
     files (names starting with ``.``).  Only inspects top-level entries
     (no recursive descent into nested zips).
+
+    Raises ``zipfile.BadZipFile`` or ``OSError`` when the archive cannot be
+    read, which callers must not confuse with an archive without models.
     """
     entries: list[str] = []
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            name = info.filename
+            if name.startswith("__MACOSX/"):
+                continue
+            entry = PurePosixPath(name)
+            if entry.name.startswith("."):
+                continue
+            if entry.suffix.lower() in supported_extensions:
+                entries.append(name)
+    return entries
+
+
+def list_models_in_zip(
+    zip_path: str,
+    supported_extensions: set[str],
+) -> list[str]:
+    """Like :func:`read_model_entries`, but an unreadable archive is empty."""
     try:
-        with zipfile.ZipFile(zip_path, "r") as zf:
-            for info in zf.infolist():
-                # Skip directories
-                if info.is_dir():
-                    continue
-
-                name = info.filename
-
-                # Skip macOS resource forks
-                if name.startswith("__MACOSX/"):
-                    continue
-
-                # Skip hidden files
-                basename = PurePosixPath(name).name
-                if basename.startswith("."):
-                    continue
-
-                # Check extension
-                ext = PurePosixPath(name).suffix.lower()
-                if ext in supported_extensions:
-                    entries.append(name)
+        return read_model_entries(zip_path, supported_extensions)
     except zipfile.BadZipFile:
         logger.warning("Corrupt or invalid zip file: %s", zip_path)
     except Exception:
         logger.exception("Error reading zip file: %s", zip_path)
-
-    return entries
+    return []
 
 
 def extract_entry_to_temp(zip_path: str, entry_name: str) -> Path:

@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import re
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
@@ -261,7 +262,9 @@ async def serve_model_glb(request: Request, model_id: int):
             content=read_preview_cache(cache_path),
             media_type="model/gltf-binary",
             headers={
-                "Content-Disposition": f'attachment; filename="{download_name}"'
+                # Percent-encoded: headers are Latin-1, and a model named in
+                # any other script would fail the whole response.
+                "Content-Disposition": f"attachment; filename*=utf-8''{quote(download_name)}"
             },
         )
 

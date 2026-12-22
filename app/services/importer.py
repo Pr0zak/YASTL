@@ -6,9 +6,11 @@ feeds them through the standard processing pipeline (metadata extraction,
 hashing, thumbnail generation, DB insert, FTS update).
 """
 
+import asyncio
 import logging
 import os
 import re
+import shutil
 import zipfile
 from pathlib import Path, PurePosixPath
 
@@ -351,7 +353,7 @@ def _parse_attribution(text: str, meta: dict) -> None:
                 meta["license"] = lic.group(1).strip()[:120]
             else:
                 cc = re.search(
-                    r"(CC0(?:\s*1\.0)?|CC[- ]BY(?:[- ](?:SA|NC|ND|NC-SA|NC-ND))?"
+                    r"(CC0(?:\s*1\.0)?|CC[- ]BY(?:[- ](?:NC[- ]SA|NC[- ]ND|SA|NC|ND)\b)?"
                     r"(?:\s*\d\.\d)?|Creative Commons[\w\s-]{0,40}|Public Domain)",
                     clean, re.IGNORECASE,
                 )
@@ -486,6 +488,12 @@ def extract_folder_metadata(folder: Path) -> dict:
     return meta
 
 
+def _extract_entry(zf: zipfile.ZipFile, entry_name: str, dest: Path) -> None:
+    """Stream one zip entry to ``dest``."""
+    with zf.open(entry_name) as src, open(dest, "wb") as out:
+        shutil.copyfileobj(src, out, length=256 * 1024)
+
+
 async def process_uploaded_zip(
     zip_path: Path,
     library_id: int,
@@ -498,7 +506,7 @@ async def process_uploaded_zip(
     Parses zip metadata (title, source URL, tags) from filename and
     attribution files.  Returns a list of per-file result dicts.
     """
-    meta = extract_zip_metadata(zip_path)
+    meta = await asyncio.to_thread(extract_zip_metadata, zip_path)
     all_tags = list(meta["tags"])
     if extra_tags:
         for t in extra_tags:
@@ -529,12 +537,11 @@ async def process_uploaded_zip(
                 fname = _sanitize_filename(entry_basename)
                 dest = _deduplicate_path(dest_dir / fname)
                 try:
-                    data = zf.read(entry_name)
-                    with open(dest, "wb") as f:
-                        f.write(data)
+                    await asyncio.to_thread(_extract_entry, zf, entry_name, dest)
 
-                    # Use zip title as model name for all extracted files
-                    title = meta["title"]
+                    # The zip's title names one model. Given to every file of
+                    # a pack, it made them all identical in the library.
+                    title = meta["title"] if len(meta["model_files"]) == 1 else None
 
                     model_id = await process_imported_file(
                         file_path=dest,

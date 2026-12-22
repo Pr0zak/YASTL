@@ -71,6 +71,7 @@ export function useUpdates(showToast, showConfirm) {
                 showToast('Update applied. Restarting', 'info');
                 waitForRestart();
             } else {
+                updateInfo.applying = false;
                 updateInfo.error = data.detail || 'Update failed';
                 showToast(data.detail || 'Update failed', 'error');
             }

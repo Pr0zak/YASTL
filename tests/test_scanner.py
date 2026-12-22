@@ -250,7 +250,8 @@ class TestScannerMissingFiles:
         models = await _get_all_models(db_path)
         model_id = models[0]["id"]
 
-        # Delete the file
+        # Delete the file; the library itself is still there
+        (library_dir / "notes.txt").write_text("x")
         stl.unlink()
 
         stats = await scanner.scan()
@@ -273,6 +274,7 @@ class TestScannerMissingFiles:
         model_id = models[0]["id"]
         await _add_tag_to_model(db_path, model_id, "favorite")
 
+        (library_dir / "notes.txt").write_text("x")
         stl.unlink()
         await scanner.scan()
 
@@ -291,6 +293,7 @@ class TestScannerMissingFiles:
         model_id = models[0]["id"]
 
         # Delete -> missing
+        (library_dir / "notes.txt").write_text("x")
         stl.unlink()
         await scanner.scan()
         model = await _get_model_by_id(db_path, model_id)

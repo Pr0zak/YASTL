@@ -92,6 +92,9 @@ def model_filter_clauses(
         params.append(format.lower())
 
     if tags:
+        # Tag names ignore case. A repeated name would raise the number of
+        # matches required below past what any model can reach.
+        tags = list({t.lower(): t for t in tags}.values())
         placeholders = ", ".join("?" for _ in tags)
         if tag_match == "or":
             where.append(

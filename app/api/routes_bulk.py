@@ -182,13 +182,14 @@ async def bulk_add_to_collection(request: Request):
             if await cursor.fetchone() is None:
                 continue
 
-            max_pos += 1
-            await db.execute(
+            cursor = await db.execute(
                 "INSERT OR IGNORE INTO collection_models "
                 "(collection_id, model_id, position) VALUES (?, ?, ?)",
-                (collection_id, model_id, max_pos),
+                (collection_id, model_id, max_pos + 1),
             )
-            added += 1
+            if cursor.rowcount > 0:  # 0 when it was already a member
+                max_pos += 1
+                added += 1
 
         await db.execute(
             "UPDATE collections SET updated_at = CURRENT_TIMESTAMP WHERE id = ?",

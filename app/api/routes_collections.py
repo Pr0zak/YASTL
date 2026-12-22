@@ -43,9 +43,10 @@ async def list_collections(request: Request):
 
         cursor = await db.execute(
             """
-            SELECT c.*, COUNT(cm.model_id) as model_count
+            SELECT c.*, COUNT(m.id) as model_count
             FROM collections c
             LEFT JOIN collection_models cm ON cm.collection_id = c.id
+            LEFT JOIN models m ON m.id = cm.model_id AND m.status != 'missing'
             GROUP BY c.id
             ORDER BY COALESCE(c.pinned, 0) DESC, c.updated_at DESC
             """
@@ -350,9 +351,10 @@ async def update_collection(request: Request, collection_id: int):
 
         cursor = await db.execute(
             """
-            SELECT c.*, COUNT(cm.model_id) as model_count
+            SELECT c.*, COUNT(m.id) as model_count
             FROM collections c
             LEFT JOIN collection_models cm ON cm.collection_id = c.id
+            LEFT JOIN models m ON m.id = cm.model_id AND m.status != 'missing'
             WHERE c.id = ?
             GROUP BY c.id
             """,
@@ -445,17 +447,14 @@ async def add_models_to_collection(request: Request, collection_id: int):
             if await cursor.fetchone() is None:
                 continue
 
-            max_pos += 1
-            try:
-                await db.execute(
-                    "INSERT OR IGNORE INTO collection_models "
-                    "(collection_id, model_id, position) VALUES (?, ?, ?)",
-                    (collection_id, model_id, max_pos),
-                )
-                if db.total_changes:
-                    added += 1
-            except Exception:
-                pass
+            cursor = await db.execute(
+                "INSERT OR IGNORE INTO collection_models "
+                "(collection_id, model_id, position) VALUES (?, ?, ?)",
+                (collection_id, model_id, max_pos + 1),
+            )
+            if cursor.rowcount > 0:  # 0 when it was already a member
+                max_pos += 1
+                added += 1
 
         # Update collection timestamp
         await db.execute(

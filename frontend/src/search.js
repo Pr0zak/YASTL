@@ -45,6 +45,23 @@ export function formatFileSize(bytes) {
 }
 
 /**
+ * Parse a timestamp from the API. SQLite's CURRENT_TIMESTAMP values are UTC
+ * but carry no timezone ("YYYY-MM-DD HH:MM:SS"), which a browser would read as
+ * local time, so those are marked as UTC first.
+ *
+ * @param {string} value
+ * @returns {Date}
+ */
+export function parseTimestamp(value) {
+    let s = value;
+    if (typeof s === 'string'
+        && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(s.trim())) {
+        s = s.trim().replace(' ', 'T') + 'Z';
+    }
+    return new Date(s);
+}
+
+/**
  * Format an ISO date string into a friendly, locale-aware date.
  * Shows relative dates for recent items ("Today", "Yesterday", "3 days ago").
  *
@@ -54,16 +71,7 @@ export function formatFileSize(bytes) {
 export function formatDate(isoString) {
     if (!isoString) return '--';
     try {
-        // SQLite CURRENT_TIMESTAMP values are UTC but written without a
-        // timezone marker ("YYYY-MM-DD HH:MM:SS"). Tag them as UTC so relative
-        // times are computed correctly instead of being skewed (and going
-        // negative) by the viewer's timezone offset.
-        let s = isoString;
-        if (typeof s === 'string'
-            && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(s.trim())) {
-            s = s.trim().replace(' ', 'T') + 'Z';
-        }
-        const date = new Date(s);
+        const date = parseTimestamp(isoString);
         if (isNaN(date.getTime())) return '--';
 
         const now = new Date();

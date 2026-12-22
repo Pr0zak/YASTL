@@ -12,6 +12,7 @@ from app.api._helpers import open_db
 from app.config import settings as app_settings
 from app.database import get_db, get_setting, update_fts_for_model
 from app.services import hasher, processor, thumbnail, zip_handler
+from app.services.scanner import Scanner
 from app.workers import run_cpu_job
 
 logger = logging.getLogger(__name__)
@@ -325,6 +326,7 @@ async def _repair_incomplete_models() -> None:
                     ),
                 )
                 await update_fts_for_model(db, model_id)
+                await Scanner.clear_failure(db, model_id)
                 await db.commit()
 
             repaired += 1

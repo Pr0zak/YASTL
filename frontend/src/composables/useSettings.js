@@ -668,6 +668,7 @@ export function useSettings(showToast, fetchModelsFn, showConfirm, fetchTagsFn) 
     function openSettings(checkForUpdatesFn, updateInfo) {
         fetchLibraries();
         fetchSettings();
+        refreshEmbedStatus();
         showSettings.value = true;
         document.body.classList.add('modal-open');
         // Auto-check for updates if not checked yet

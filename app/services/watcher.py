@@ -19,9 +19,8 @@ import aiosqlite
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers.polling import PollingObserver
 
-from app.database import get_setting, update_fts_for_model
-from app.services import hasher, processor, thumbnail, zip_handler
-from app.workers import run_cpu_job
+from app.services import zip_handler
+from app.services.scanner import Scanner
 
 logger = logging.getLogger(__name__)
 
@@ -148,6 +147,10 @@ class ModelFileWatcher:
         self.supported_extensions: set[str] = {
             ext.lower() for ext in supported_extensions
         }
+
+        # Files are indexed by the scanner's own code, so one found here ends up
+        # the same as one found by a scan. This instance never runs a scan.
+        self._indexer = Scanner(db_path, thumbnail_path, self.supported_extensions)
 
         self._observer: PollingObserver | None = None
         self._handler: _DebouncedHandler | None = None
@@ -320,33 +323,31 @@ class ModelFileWatcher:
         db.row_factory = aiosqlite.Row
         await db.execute("PRAGMA journal_mode=WAL")
         await db.execute("PRAGMA foreign_keys=ON")
+        await db.execute("PRAGMA busy_timeout = 5000")
         return db
 
     def _find_library_root(self, file_path: str) -> str | None:
         """Find which watched library root contains the given file path."""
-        for root in self._watched_paths:
-            try:
-                Path(file_path).relative_to(root)
+        # Longest first, so a library nested in another one wins.
+        for root in sorted(self._watched_paths, key=len, reverse=True):
+            if Path(file_path).is_relative_to(root):
                 return root
-            except ValueError:
-                continue
         return None
 
-    def _too_large(self, path: str) -> bool:
-        """Skip oversized files: trimesh can expand them to many GB in RAM."""
-        from app.services.scanner import MAX_FILE_SIZE_MB
-
+    async def _library_for(self, path: str) -> tuple[int | None, str | None]:
+        """The (library id, root) a path belongs to, or (None, root or None)."""
+        root = self._find_library_root(path)
+        if root is None:
+            return None, None
+        db = await self._get_db()
         try:
-            size_mb = os.path.getsize(path) / (1024 * 1024)
-        except OSError:
-            return False
-        if size_mb > MAX_FILE_SIZE_MB:
-            logger.warning(
-                "Skipping oversized file (%.0f MB > %d MB limit): %s",
-                size_mb, MAX_FILE_SIZE_MB, path,
+            cursor = await db.execute(
+                "SELECT id FROM libraries WHERE path = ?", (root,)
             )
-            return True
-        return False
+            row = await cursor.fetchone()
+        finally:
+            await db.close()
+        return (row["id"] if row is not None else None), root
 
     def _library_root_healthy(self, file_path: str) -> bool:
         """Check the watched library root still looks mounted and populated.
@@ -380,198 +381,29 @@ class ModelFileWatcher:
             return False
         return True
 
-    # ---- created -------------------------------------------------------
+    # ---- created / modified --------------------------------------------
 
     async def _on_created(self, src_path: str) -> None:
-        """A new supported file appeared -- extract metadata and insert."""
-        # Delegate to zip handler if this is a zip archive
+        """A supported file appeared -- index it.
+
+        The path may already be known: a file that came back, or one that was
+        replaced. Replacing a file gives it a new inode, which the poller
+        reports as "deleted" then "created"; debouncing keeps only the second,
+        so a known path is checked for changed contents rather than skipped.
+        """
         if Path(src_path).suffix.lower() == ".zip":
             await self._on_zip_created(src_path)
             return
-
-        logger.info("New file detected: %s", src_path)
-
-        db = await self._get_db()
-        try:
-            # Skip if already present; reactivate if it was marked missing
-            cursor = await db.execute(
-                "SELECT id, status FROM models WHERE file_path = ?", (src_path,)
-            )
-            existing = await cursor.fetchone()
-            if existing is not None:
-                ex_id = existing[0] if not isinstance(existing, dict) else existing["id"]
-                ex_status = (
-                    existing[1] if not isinstance(existing, dict)
-                    else existing.get("status")
-                )
-                if ex_status == "missing":
-                    await db.execute(
-                        "UPDATE models SET status = 'active', "
-                        "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                        (ex_id,),
-                    )
-                    await db.commit()
-                    logger.info(
-                        "Reactivated previously-missing model: id=%d  %s",
-                        ex_id, src_path,
-                    )
-                else:
-                    logger.debug("File already in database, skipping: %s", src_path)
-                return
-
-            if self._too_large(src_path):
-                return
-
-            # Extract metadata (worker pool: keeps trimesh out of this process)
-            metadata: dict = await run_cpu_job(
-                processor.extract_metadata, src_path
-            )
-
-            # Compute hash
-            file_hash: str = await run_cpu_job(
-                hasher.compute_file_hash, src_path
-            )
-
-            name = Path(src_path).stem
-            file_format = metadata.get(
-                "file_format",
-                Path(src_path).suffix.lower().lstrip(".").upper(),
-            )
-            file_size = metadata.get("file_size") or os.path.getsize(src_path)
-
-            # Resolve library_id from watched paths
-            library_id = None
-            library_root = self._find_library_root(src_path)
-            if library_root:
-                cursor = await db.execute(
-                    "SELECT id FROM libraries WHERE path = ?", (library_root,)
-                )
-                lib_row = await cursor.fetchone()
-                if lib_row:
-                    library_id = dict(lib_row)["id"]
-
-            # Insert model
-            cursor = await db.execute(
-                """
-                INSERT INTO models (
-                    name, description, file_path, file_format, file_size,
-                    file_hash, vertex_count, face_count,
-                    dimensions_x, dimensions_y, dimensions_z,
-                    thumbnail_path, library_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    name,
-                    "",
-                    src_path,
-                    file_format,
-                    file_size,
-                    file_hash,
-                    metadata.get("vertex_count"),
-                    metadata.get("face_count"),
-                    metadata.get("dimensions_x"),
-                    metadata.get("dimensions_y"),
-                    metadata.get("dimensions_z"),
-                    None,
-                    library_id,
-                ),
-            )
-            model_id = cursor.lastrowid
-
-            # Auto-create categories from directory structure
-            if library_root:
-                await self._create_categories_from_path(
-                    db, src_path, model_id, library_root
-                )
-
-            # Update FTS
-            await update_fts_for_model(db, model_id)
-
-            # Commit before the thumbnail job: holding the write transaction
-            # open across a worker job locks every other writer out of the
-            # database for its whole duration.
-            await db.commit()
-
-            await self._render_thumbnail(db, model_id, src_path)
-            logger.info("Indexed new file via watcher: id=%d  %s", model_id, src_path)
-        finally:
-            await db.close()
-
-    # ---- modified ------------------------------------------------------
+        library_id, root = await self._library_for(src_path)
+        result = await self._indexer.index_file(src_path, library_id, root)
+        logger.info("File watcher: %s  %s", result, src_path)
 
     async def _on_modified(self, src_path: str) -> None:
-        """An existing file was modified -- refresh its metadata."""
+        """An existing file was modified -- refresh it."""
         if Path(src_path).suffix.lower() == ".zip":
             await self._on_zip_modified(src_path)
             return
-
-        logger.info("File modified: %s", src_path)
-
-        db = await self._get_db()
-        try:
-            cursor = await db.execute(
-                "SELECT id FROM models WHERE file_path = ?", (src_path,)
-            )
-            row = await cursor.fetchone()
-            if row is None:
-                # Not yet tracked -- treat as a new file
-                await db.close()
-                await self._on_created(src_path)
-                return
-
-            model_id = row[0] if not isinstance(row, dict) else row["id"]
-
-            if self._too_large(src_path):
-                return
-
-            # Re-extract metadata (worker pool)
-            metadata: dict = await run_cpu_job(
-                processor.extract_metadata, src_path
-            )
-
-            # Re-compute hash
-            file_hash: str = await run_cpu_job(
-                hasher.compute_file_hash, src_path
-            )
-
-            file_size = metadata.get("file_size") or os.path.getsize(src_path)
-
-            await db.execute(
-                """
-                UPDATE models SET
-                    file_size = ?,
-                    file_hash = ?,
-                    vertex_count = ?,
-                    face_count = ?,
-                    dimensions_x = ?,
-                    dimensions_y = ?,
-                    dimensions_z = ?,
-                    status = 'active',
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE id = ?
-                """,
-                (
-                    file_size,
-                    file_hash,
-                    metadata.get("vertex_count"),
-                    metadata.get("face_count"),
-                    metadata.get("dimensions_x"),
-                    metadata.get("dimensions_y"),
-                    metadata.get("dimensions_z"),
-                    model_id,
-                ),
-            )
-
-            # Update FTS
-            await update_fts_for_model(db, model_id)
-            await db.commit()
-
-            await self._render_thumbnail(db, model_id, src_path)
-            logger.info(
-                "Updated metadata for modified file: id=%d  %s", model_id, src_path
-            )
-        finally:
-            await db.close()
+        await self._on_created(src_path)
 
     # ---- deleted -------------------------------------------------------
 
@@ -641,104 +473,58 @@ class ModelFileWatcher:
             await self._on_deleted(src_path)
             return
 
+        library_id, dest_root = await self._library_for(dest_path)
         db = await self._get_db()
         try:
             cursor = await db.execute(
                 "SELECT id FROM models WHERE file_path = ?", (src_path,)
             )
-            row = await cursor.fetchone()
+            source = await cursor.fetchone()
+            cursor = await db.execute(
+                "SELECT id FROM models WHERE file_path = ?", (dest_path,)
+            )
+            replaced = await cursor.fetchone()
 
-            if row is None:
-                # Source was not tracked -- treat destination as a new file
-                await db.close()
-                await self._on_created(dest_path)
+            if source is not None and replaced is None:
+                await self._indexer.relocate_model(
+                    db, source["id"], src_path, dest_path,
+                    self._find_library_root(src_path), dest_root, library_id,
+                )
+                await db.commit()
+                logger.info(
+                    "Updated file path for moved file: id=%d  %s -> %s",
+                    source["id"], src_path, dest_path,
+                )
                 return
 
-            model_id = row[0] if not isinstance(row, dict) else row["id"]
-
-            # Update the file path and name
-            new_name = Path(dest_path).stem
-            await db.execute(
-                """
-                UPDATE models SET
-                    file_path = ?,
-                    name = ?,
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE id = ?
-                """,
-                (dest_path, new_name, model_id),
-            )
-
-            # Update FTS (name may have changed)
-            await update_fts_for_model(db, model_id)
-
-            await db.commit()
-            logger.info(
-                "Updated file path for moved file: id=%d  %s -> %s",
-                model_id,
-                src_path,
-                dest_path,
-            )
+            if source is not None:
+                # Moved over a file that is already a model of its own, which
+                # is how many programs save. That model has new contents and
+                # this one no longer has a file.
+                await db.execute(
+                    "UPDATE models SET status = 'missing', "
+                    "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (source["id"],),
+                )
+                await db.commit()
         finally:
             await db.close()
+
+        await self._on_created(dest_path)
 
     # ------------------------------------------------------------------
     # Zip archive handlers
     # ------------------------------------------------------------------
 
     async def _on_zip_created(self, zip_path: str) -> None:
-        """A new zip file appeared -- scan for model entries and index them."""
-        logger.info("New zip file detected: %s", zip_path)
-
-        loop = asyncio.get_running_loop()
-        entries = await loop.run_in_executor(
-            None,
-            zip_handler.list_models_in_zip,
-            zip_path,
-            self.supported_extensions,
-        )
-
-        if not entries:
-            logger.debug("No model files found in zip: %s", zip_path)
-            return
-
-        library_id = None
-        library_root = self._find_library_root(zip_path)
-
-        db = await self._get_db()
-        try:
-            if library_root:
-                cursor = await db.execute(
-                    "SELECT id FROM libraries WHERE path = ?", (library_root,)
-                )
-                lib_row = await cursor.fetchone()
-                if lib_row:
-                    library_id = dict(lib_row)["id"]
-
-            for entry_name in entries:
-                try:
-                    await self._process_zip_entry(
-                        db, zip_path, entry_name, loop, library_id, library_root
-                    )
-                except Exception:
-                    logger.exception(
-                        "Error processing zip entry %s in %s", entry_name, zip_path
-                    )
-
-            await db.commit()
-            logger.info(
-                "Indexed %d entries from zip via watcher: %s", len(entries), zip_path
-            )
-        finally:
-            await db.close()
+        """A zip file appeared or was replaced -- index what is in it."""
+        library_id, root = await self._library_for(zip_path)
+        count = await self._indexer.index_zip(zip_path, library_id, root)
+        logger.info("File watcher: %d model entries in %s", count, zip_path)
 
     async def _on_zip_modified(self, zip_path: str) -> None:
-        """A zip file was modified -- remove old entries and re-scan."""
-        logger.info("Zip file modified: %s", zip_path)
-        # Simple approach: delete all entries for this zip and re-index
-        await self._on_zip_deleted(zip_path)
-        if os.path.exists(zip_path):
-            await self._on_zip_created(zip_path)
+        """A zip file was modified -- refresh the entries that changed."""
+        await self._on_zip_created(zip_path)
 
     async def _on_zip_deleted(self, zip_path: str) -> None:
         """A zip file was deleted -- mark all its models missing (soft delete).
@@ -781,6 +567,7 @@ class ModelFileWatcher:
             await self._on_zip_deleted(src_path)
             return
 
+        library_id, _root = await self._library_for(dest_path)
         db = await self._get_db()
         try:
             cursor = await db.execute(
@@ -795,20 +582,37 @@ class ModelFileWatcher:
                 await self._on_zip_created(dest_path)
                 return
 
-            for row in rows:
-                model_id = row[0] if not isinstance(row, dict) else row["id"]
-                entry_name = row[1] if not isinstance(row, dict) else row["zip_entry"]
-                new_file_path = zip_handler.make_zip_file_path(dest_path, entry_name)
+            cursor = await db.execute(
+                "SELECT 1 FROM models WHERE zip_path = ? LIMIT 1", (dest_path,)
+            )
+            if await cursor.fetchone() is not None:
+                # Moved over an archive that is already indexed.
+                await db.execute(
+                    "UPDATE models SET status = 'missing', "
+                    "updated_at = CURRENT_TIMESTAMP WHERE zip_path = ?",
+                    (src_path,),
+                )
+                await db.commit()
+                await db.close()
+                await self._on_zip_created(dest_path)
+                return
 
+            for row in rows:
                 await db.execute(
                     """
                     UPDATE models SET
                         zip_path = ?,
                         file_path = ?,
+                        library_id = COALESCE(?, library_id),
                         updated_at = CURRENT_TIMESTAMP
                     WHERE id = ?
                     """,
-                    (dest_path, new_file_path, model_id),
+                    (
+                        dest_path,
+                        zip_handler.make_zip_file_path(dest_path, row["zip_entry"]),
+                        library_id,
+                        row["id"],
+                    ),
                 )
 
             await db.commit()
@@ -820,196 +624,3 @@ class ModelFileWatcher:
             )
         finally:
             await db.close()
-
-    async def _render_thumbnail(
-        self, db: aiosqlite.Connection, model_id: int, source_path: str
-    ) -> None:
-        """Render a model's thumbnail and record it, in its own transaction.
-
-        Called only after the model row is committed, so no write lock is
-        held while the worker renders. A failed render leaves the model
-        without a thumbnail, which the UI already shows and can redo.
-        """
-        thumb_mode = await get_setting("thumbnail_mode", "solid")
-        try:
-            thumb_filename: str | None = await run_cpu_job(
-                thumbnail.generate_thumbnail,
-                source_path,
-                self.thumbnail_path,
-                model_id,
-                thumb_mode,
-            )
-        except Exception as e:  # noqa: BLE001 - timeout or crashed worker
-            logger.warning("Thumbnail failed for model %d: %s", model_id, e)
-            return
-        if thumb_filename is not None:
-            await db.execute(
-                "UPDATE models SET thumbnail_path = ?, thumbnail_mode = ?, "
-                "thumbnail_generated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                (thumb_filename, thumb_mode, model_id),
-            )
-            await db.commit()
-
-    async def _process_zip_entry(
-        self,
-        db: aiosqlite.Connection,
-        zip_path: str,
-        entry_name: str,
-        loop: asyncio.AbstractEventLoop,
-        library_id: int | None,
-        library_root: str | None,
-    ) -> bool:
-        """Process a single model entry inside a zip archive for the watcher."""
-        synthetic_path = zip_handler.make_zip_file_path(zip_path, entry_name)
-
-        # Skip if already indexed; reactivate if it was marked missing
-        cursor = await db.execute(
-            "SELECT id, status FROM models WHERE file_path = ?", (synthetic_path,)
-        )
-        existing = await cursor.fetchone()
-        if existing is not None:
-            ex_id = existing[0] if not isinstance(existing, dict) else existing["id"]
-            ex_status = (
-                existing[1] if not isinstance(existing, dict)
-                else existing.get("status")
-            )
-            if ex_status == "missing":
-                await db.execute(
-                    "UPDATE models SET status = 'active', "
-                    "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                    (ex_id,),
-                )
-                await db.commit()
-                logger.info(
-                    "Reactivated previously-missing zip entry: id=%d  %s",
-                    ex_id, synthetic_path,
-                )
-            return False
-
-        # Extract to temp file
-        tmp_path: Path | None = None
-        try:
-            tmp_path = await loop.run_in_executor(
-                None, zip_handler.extract_entry_to_temp, zip_path, entry_name
-            )
-            tmp_path_str = str(tmp_path)
-
-            if self._too_large(tmp_path_str):
-                return False
-
-            metadata: dict = await run_cpu_job(
-                processor.extract_metadata, tmp_path_str
-            )
-            file_hash: str = await run_cpu_job(
-                hasher.compute_file_hash, tmp_path_str
-            )
-
-            from pathlib import PurePosixPath
-
-            entry_p = PurePosixPath(entry_name)
-            name = entry_p.stem
-            file_format = metadata.get(
-                "file_format",
-                entry_p.suffix.lower().lstrip(".").upper(),
-            )
-            file_size = metadata.get("file_size") or os.path.getsize(tmp_path)
-
-            cursor = await db.execute(
-                """
-                INSERT INTO models (
-                    name, description, file_path, file_format, file_size,
-                    file_hash, vertex_count, face_count,
-                    dimensions_x, dimensions_y, dimensions_z,
-                    thumbnail_path, library_id, zip_path, zip_entry
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    name,
-                    "",
-                    synthetic_path,
-                    file_format,
-                    file_size,
-                    file_hash,
-                    metadata.get("vertex_count"),
-                    metadata.get("face_count"),
-                    metadata.get("dimensions_x"),
-                    metadata.get("dimensions_y"),
-                    metadata.get("dimensions_z"),
-                    None,
-                    library_id,
-                    zip_path,
-                    entry_name,
-                ),
-            )
-            model_id = cursor.lastrowid
-            await update_fts_for_model(db, model_id)
-            await db.commit()
-
-            await self._render_thumbnail(db, model_id, tmp_path_str)
-
-            logger.debug(
-                "Indexed zip entry via watcher id=%d  %s::%s",
-                model_id,
-                zip_path,
-                entry_name,
-            )
-            return True
-        finally:
-            if tmp_path is not None and tmp_path.exists():
-                try:
-                    tmp_path.unlink()
-                except OSError:
-                    pass
-
-    # ------------------------------------------------------------------
-    # Category helpers (mirrors Scanner._create_categories_from_path)
-    # ------------------------------------------------------------------
-
-    async def _create_categories_from_path(
-        self,
-        db: aiosqlite.Connection,
-        file_path_str: str,
-        model_id: int,
-        scan_root: str,
-    ) -> None:
-        """Derive categories from the relative directory path."""
-        file_path = Path(file_path_str)
-        root = Path(scan_root)
-
-        try:
-            rel = file_path.parent.relative_to(root)
-        except ValueError:
-            return
-
-        parts = rel.parts
-        if not parts:
-            return
-
-        parent_id: int | None = None
-        for part in parts:
-            cursor = await db.execute(
-                """
-                SELECT id FROM categories
-                WHERE name = ? AND (parent_id IS ? OR parent_id = ?)
-                """,
-                (part, parent_id, parent_id),
-            )
-            row = await cursor.fetchone()
-
-            if row is not None:
-                category_id = row[0] if not isinstance(row, dict) else row["id"]
-            else:
-                cursor = await db.execute(
-                    "INSERT INTO categories (name, parent_id) VALUES (?, ?)",
-                    (part, parent_id),
-                )
-                category_id = cursor.lastrowid
-
-            await db.execute(
-                """
-                INSERT OR IGNORE INTO model_categories (model_id, category_id)
-                VALUES (?, ?)
-                """,
-                (model_id, category_id),
-            )
-            parent_id = category_id
